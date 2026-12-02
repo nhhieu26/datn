@@ -18,7 +18,7 @@ export function DestinationInfoCard({
   const q = encodeURIComponent(location);
 
   return (
-    <div className="sticky top-4 rounded-lg bg-new-chip p-6">
+    <div className="rounded-lg bg-new-chip p-6">
       <div className="flex flex-col gap-0.5 border-b border-new-paragraph/30 pb-6">
         <p>Giá vé tham quan</p>
         <p className="text-2xl font-bold text-new-title">

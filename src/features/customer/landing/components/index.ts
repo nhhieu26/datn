@@ -3,3 +3,7 @@ export * from "./ask-plan-travel-ai-section";
 export * from "./hero-section";
 export * from "./popular-packages-section";
 export * from "./why-choose-us-section";
+export * from "./destination-list-section";
+export * from "./news-section";
+export * from "./special-offers-section";
+export * from "./testimonial-section";

@@ -51,4 +51,4 @@ export const SORT_OPTIONS: { label: string; value: ExploreSort }[] = [
   { label: "Mới nhất", value: "newest" },
 ];
 
-export const PAGE_SIZE = 9;
+export const PAGE_SIZE = 15;

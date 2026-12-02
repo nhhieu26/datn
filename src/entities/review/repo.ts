@@ -49,6 +49,31 @@ export async function findManyByService(
   }));
 }
 
+/** Đánh giá tốt (>= 4 sao) mới nhất để giới thiệu ở trang chủ. */
+export async function findFeatured(take: number) {
+  const rows = await prisma.review.findMany({
+    where: { status: "approved", rating: { gte: 4 }, content: { not: "" } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      rating: true,
+      content: true,
+      customer: { select: { fullname: true } },
+      tour: { select: { title: true } },
+      hotel: { select: { name: true } },
+      restaurant: { select: { name: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    content: r.content,
+    customerName: r.customer.fullname,
+    serviceName: r.tour?.title ?? r.hotel?.name ?? r.restaurant?.name ?? "",
+  }));
+}
+
 /** Review chưa được hiển thị (chờ duyệt / bị ẩn) của chính customer cho dịch vụ. */
 export function findOwnUnpublished(customerId: string, kind: ReviewKind, serviceId: string) {
   return prisma.review.findMany({

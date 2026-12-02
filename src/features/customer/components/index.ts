@@ -8,3 +8,4 @@ export * from "./motion";
 export * from "./page-banner";
 export * from "./password-eye-icon";
 export * from "./cards";
+export * from "./detail-sidebar-extras";

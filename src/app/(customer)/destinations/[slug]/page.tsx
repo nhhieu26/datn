@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { destinationRepo } from "@/entities/destination";
+import { tourRepo } from "@/entities/tour";
+import {
+  SidebarPromoCard,
+  SidebarRelatedList,
+} from "@/features/customer/components/detail-sidebar-extras";
+import { toTourItem } from "@/features/customer/explore/lib/to-explore-item";
 import { FadeIn } from "@/features/customer/components/motion";
 import { PageBanner } from "@/features/customer/components/page-banner";
 import {
@@ -26,6 +32,7 @@ export default async function DestinationDetailPage({ params }: Props) {
   const row = await destinationRepo.findPublishedDetailBySlug(slug);
   if (!row) notFound();
   const destination = toDestinationDetail(row);
+  const relatedTours = (await tourRepo.findRecent(3)).map(toTourItem);
 
   return (
     <main>
@@ -57,8 +64,14 @@ export default async function DestinationDetailPage({ params }: Props) {
               </FadeIn>
             </div>
             <FadeIn delay={0.16} duration={0.55} inView={false} x={18} y={12}>
-              <aside>
+              <aside className="flex flex-col gap-6">
                 <DestinationInfoCard destination={destination} />
+                <SidebarPromoCard />
+                <SidebarRelatedList
+                  items={relatedTours}
+                  moreHref="/explore?kind=tour"
+                  title="Tour nổi bật"
+                />
               </aside>
             </FadeIn>
           </div>
