@@ -55,3 +55,21 @@ export function getSlotsWithinRange(
       toMinutes(slot.endTime) <= endMinutes
   );
 }
+
+/**
+ * Khung giờ nằm trong giờ mở cửa: giờ mở làm tròn lên, giờ đóng làm tròn xuống
+ * bội 30', kẹp trong [DAY_START_TIME, DAY_END_TIME]. Đóng ≤ mở → [].
+ */
+export function slotsForOpeningHours(openTime: string, closeTime: string): TimeSlot[] {
+  const step = SLOT_STEP_MINUTES;
+  const start = Math.max(
+    Math.ceil(toMinutes(openTime) / step) * step,
+    toMinutes(DAY_START_TIME)
+  );
+  const end = Math.min(
+    Math.floor(toMinutes(closeTime) / step) * step,
+    toMinutes(DAY_END_TIME)
+  );
+  if (end <= start) return [];
+  return getSlotsWithinRange(toTimeString(start), toTimeString(end));
+}

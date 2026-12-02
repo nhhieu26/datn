@@ -3,6 +3,8 @@ import type { LatLng } from "@/shared/components/location-picker";
 
 export const MAX_AUTOFILL_PHOTOS = 5;
 
+export type PlaceAutofillKind = "hotel" | "restaurant" | "destination";
+
 export const PLACE_AUTOFILL_FIELDS = [
   "id",
   "displayName",
@@ -18,6 +20,56 @@ export const PLACE_AUTOFILL_FIELDS = [
   "userRatingCount",
   "googleMapsURI",
 ];
+
+/**
+ * Thuộc tính boolean của Google → nhãn tiếng Việt. Khóa là tên thuộc tính của
+ * `google.maps.places.Place` (JS API), cũng là tên trường truyền vào `fetchFields`.
+ */
+export const PLACE_ATTRIBUTE_LABELS: Record<string, string> = {
+  servesBreakfast: "Phục vụ bữa sáng",
+  servesLunch: "Phục vụ bữa trưa",
+  servesDinner: "Phục vụ bữa tối",
+  servesVegetarianFood: "Có món chay",
+  servesBeer: "Có bia",
+  servesWine: "Có rượu vang",
+  servesCoffee: "Có cà phê",
+  servesDessert: "Có tráng miệng",
+  hasOutdoorSeating: "Chỗ ngồi ngoài trời",
+  hasLiveMusic: "Nhạc sống",
+  isGoodForChildren: "Phù hợp trẻ em",
+  isGoodForGroups: "Phù hợp nhóm đông",
+  allowsDogs: "Cho phép thú cưng",
+  isReservable: "Nhận đặt chỗ",
+  hasDelivery: "Giao hàng",
+  hasTakeout: "Mua mang đi",
+  hasRestroom: "Có nhà vệ sinh",
+};
+
+/** Trường cần lấy từ Google theo loại form (điểm tham quan không cần review/thuộc tính) */
+export function placeAutofillFields(kind: PlaceAutofillKind): string[] {
+  const base = [...PLACE_AUTOFILL_FIELDS, "types", "primaryTypeDisplayName"];
+  if (kind === "destination") return base;
+  return [
+    ...base,
+    "priceLevel",
+    "reviews",
+    "parkingOptions",
+    ...Object.keys(PLACE_ATTRIBUTE_LABELS),
+  ];
+}
+
+export type PlaceFacts = {
+  primaryType: string | null;
+  types: string[];
+  priceLevel: string | null;
+  /** Nhãn tiếng Việt của các thuộc tính có giá trị true */
+  attributes: string[];
+  /** Tối đa 5 review, mỗi review cắt 500 ký tự */
+  reviews: string[];
+};
+
+const MAX_FACT_REVIEWS = 5;
+const MAX_REVIEW_LENGTH = 500;
 
 export type PlaceAutofillPhoto = { uri: string; attribution: string | null };
 
@@ -35,6 +87,7 @@ export type PlaceAutofill = {
   userRatingCount: number | null;
   googleMapsUrl: string | null;
   photos: PlaceAutofillPhoto[];
+  facts: PlaceFacts;
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -74,6 +127,36 @@ function openingRange(
   return { openTime: toHHmm(open), closeTime: toHHmm(close) };
 }
 
+function placeFacts(place: google.maps.places.Place): PlaceFacts {
+  const record = place as unknown as Record<string, unknown>;
+  const attributes = Object.entries(PLACE_ATTRIBUTE_LABELS)
+    .filter(([key]) => record[key] === true)
+    .map(([, label]) => label);
+
+  // Chấp nhận cả tên JS API (hasFreeParkingLot) lẫn tên REST (freeParkingLot)
+  const parking = (place.parkingOptions ?? {}) as unknown as Record<string, unknown>;
+  const has = (name: string) =>
+    parking[`has${name[0].toUpperCase()}${name.slice(1)}`] === true || parking[name] === true;
+  if (["freeParkingLot", "freeStreetParking", "freeGarageParking"].some(has)) {
+    attributes.push("Đỗ xe miễn phí");
+  } else if (["paidParkingLot", "paidStreetParking", "paidGarageParking"].some(has)) {
+    attributes.push("Có chỗ đỗ xe");
+  }
+
+  const reviews = (place.reviews ?? [])
+    .map((r) => (r.originalText ?? r.text ?? "").trim().slice(0, MAX_REVIEW_LENGTH))
+    .filter(Boolean)
+    .slice(0, MAX_FACT_REVIEWS);
+
+  return {
+    primaryType: place.primaryTypeDisplayName ?? null,
+    types: place.types ?? [],
+    priceLevel: place.priceLevel ?? null,
+    attributes,
+    reviews,
+  };
+}
+
 export function toPlaceAutofill(place: google.maps.places.Place): PlaceAutofill | null {
   const location = place.location;
   if (!place.id || !place.displayName || !location) return null;
@@ -101,6 +184,7 @@ export function toPlaceAutofill(place: google.maps.places.Place): PlaceAutofill 
       uri: photo.getURI({ maxWidth: 1600 }),
       attribution: photo.authorAttributions[0]?.displayName ?? null,
     })),
+    facts: placeFacts(place),
   };
 }
 

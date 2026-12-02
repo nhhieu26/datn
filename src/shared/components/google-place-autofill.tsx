@@ -9,12 +9,13 @@ import {
 } from "react";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
 import {
-  PLACE_AUTOFILL_FIELDS,
+  placeAutofillFields,
   toPlaceAutofill,
   type PlaceAutofill,
+  type PlaceAutofillKind,
 } from "@/shared/lib/google-place-autofill";
 
-export type PlaceAutofillKind = "hotel" | "restaurant" | "destination";
+export type { PlaceAutofillKind };
 
 const SUGGEST_DEBOUNCE_MS = 250;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -203,7 +204,7 @@ export function GooglePlaceAutofill({
 
     const place = prediction.toPlace();
     try {
-      await place.fetchFields({ fields: PLACE_AUTOFILL_FIELDS });
+      await place.fetchFields({ fields: placeAutofillFields(kind) });
       if (reqId !== pickReqRef.current) return;
       const data = toPlaceAutofill(place);
       if (!data) throw new Error("Thiếu dữ liệu địa điểm");
