@@ -1,6 +1,6 @@
 // Kiểu dùng chung giữa server và client của trip planner.
 
-export type Slot = "visit" | "lunch" | "dinner" | "hotel";
+export type Slot = "visit" | "extra" | "lunch" | "dinner" | "hotel";
 
 export type TripPlace = {
   id: string; // Google place id
@@ -15,10 +15,13 @@ export type TripPlace = {
   mapsUrl: string | null;
 };
 
-export type Stop = { time: string; slot: Slot; durationMin: number; place: TripPlace };
+/** `extra` = điểm phụ người dùng thêm (60 phút); `locked` = điểm khóa, giữ nguyên khi tối ưu lại. */
+export type Stop = { time: string; slot: Slot; durationMin: number; place: TripPlace; locked?: boolean };
 export type Leg = { distanceM: number; durationS: number; polyline: string } | null;
+/** Chỗ trống bữa/đêm chưa có quán/khách sạn; hiển thị sau stops[after] (-1 = đầu ngày). */
+export type Gap = { slot: "lunch" | "dinner" | "hotel"; after: number };
 /** legs[i] nối stops[i] → stops[i + 1]. */
-export type TripDay = { start: string; end: string; stops: Stop[]; legs: Leg[] };
+export type TripDay = { start: string; end: string; stops: Stop[]; legs: Leg[]; gaps?: Gap[] };
 export type Itinerary = { title: string; days: TripDay[] };
 
 export type PickSlot = { slot: string; label: string; candidates: PlaceCandidate[] };

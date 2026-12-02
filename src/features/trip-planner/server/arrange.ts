@@ -6,11 +6,13 @@ export type Duration = (a: TripPlace, b: TripPlace) => number;
 
 const DAY_START = 480;
 const VISIT_MIN = 90;
+export const EXTRA_MIN = 60; // điểm phụ người dùng thêm
 const MEAL_MIN = 60;
 const LUNCH_TARGET = 690;
 const LUNCH_EARLIEST = 660;
 const DINNER_EARLIEST = 1080;
-const MAX_VISITS_PER_DAY = 5;
+export const MAX_VISITS_PER_DAY = 5;
+export const FAR_PICK_MIN = 45; // quán/chỗ ở cách điểm trước quá số phút này thì cảnh báo
 const LAST_VISIT_END_MAX = 1050; // 17:30: điểm tham quan thứ 5 chỉ xếp nếu kết thúc không muộn hơn
 const EARLY_END = 960; // 16:00: ngày kết thúc sớm hơn thì lấp thêm điểm
 const MAX_DAY_MIN = 720;
@@ -28,6 +30,9 @@ export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; l
     Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+/** Thời lượng ở lại một điểm tham quan: điểm phụ ngắn hơn. */
+const stayMin = (p: TripPlace, extra?: Set<string>) => (extra?.has(p.id) ? EXTRA_MIN : VISIT_MIN);
 
 function travelMin(duration: Duration, a: TripPlace | null, b: TripPlace | null): number {
   if (!a || !b || a.id === b.id) return 0;
@@ -163,16 +168,17 @@ function splitDays(
 // ---------------------------------------------------------------------------------------------
 // Pha 2: xếp giờ một ngày
 
-type Anchors = { sights: TripPlace[]; startFrom: TripPlace | null; duration: Duration };
+type Anchors = { sights: TripPlace[]; startFrom: TripPlace | null; duration: Duration; extra?: Set<string> };
 
 /** Số điểm tham quan đi trước bữa trưa: bữa trưa nằm sau điểm kết thúc gần 11:30 nhất. */
-function lunchIndex({ sights, startFrom, duration }: Anchors): number {
+function lunchIndex({ sights, startFrom, duration, extra }: Anchors): number {
   let cursor = DAY_START;
   let pos = startFrom;
   for (let k = 0; k < sights.length; k++) {
     const t = travelMin(duration, pos, sights[k]);
-    if (Math.abs(cursor - LUNCH_TARGET) <= Math.abs(cursor + t + VISIT_MIN - LUNCH_TARGET)) return k;
-    cursor += t + VISIT_MIN;
+    const stay = stayMin(sights[k], extra);
+    if (Math.abs(cursor - LUNCH_TARGET) <= Math.abs(cursor + t + stay - LUNCH_TARGET)) return k;
+    cursor += t + stay;
     pos = sights[k];
   }
   return sights.length;
@@ -201,6 +207,8 @@ export type ScheduleInput = {
   /** Hotel đêm trước (bắt đầu ngày ở đây lúc 08:00). */
   startFrom: TripPlace | null;
   duration: Duration;
+  /** Id điểm tham quan xếp như điểm phụ: slot "extra", EXTRA_MIN phút. */
+  extra?: Set<string>;
 };
 
 /** Kết quả xếp giờ một ngày; `visitEnd` = phút điểm tham quan cuối kết thúc (DAY_START nếu ngày không có điểm). */
@@ -233,7 +241,7 @@ export function scheduleDayFilled(
 }
 
 export function scheduleDay(input: ScheduleInput): ScheduledDay {
-  const { dayIndex, isLastDay, sights, lunch, dinner, hotel, startFrom, duration } = input;
+  const { dayIndex, isLastDay, sights, lunch, dinner, hotel, startFrom, duration, extra } = input;
   const warnings: string[] = [];
   const stops: Stop[] = [];
   let cursor = DAY_START;
@@ -253,10 +261,10 @@ export function scheduleDay(input: ScheduleInput): ScheduledDay {
     stops.push({ time: formatTime(DAY_START), slot: "hotel", durationMin: 0, place: startFrom });
   }
 
-  const k = lunch ? lunchIndex({ sights, startFrom, duration }) : -1;
+  const k = lunch ? lunchIndex({ sights, startFrom, duration, extra }) : -1;
   if (lunch && k === 0) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
   sights.forEach((s, i) => {
-    push(s, "visit", VISIT_MIN);
+    push(s, extra?.has(s.id) ? "extra" : "visit", stayMin(s, extra));
     visitEnd = cursor;
     if (lunch && k === i + 1) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
   });

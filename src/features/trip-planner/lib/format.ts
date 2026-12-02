@@ -2,6 +2,7 @@ import type { Leg, Slot } from "../types";
 
 export const SLOT_LABEL: Record<Slot, string> = {
   visit: "Tham quan",
+  extra: "Điểm phụ",
   lunch: "Ăn trưa",
   dinner: "Ăn tối",
   hotel: "Nghỉ đêm",

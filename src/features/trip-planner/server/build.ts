@@ -6,6 +6,7 @@ import {
   dinnerAnchor,
   droppedWarning,
   estimateMinutes,
+  FAR_PICK_MIN,
   haversineKm,
   lunchAnchor,
   planDays,
@@ -34,7 +35,6 @@ const MAX_MATRIX_POINTS = 25;
 const MAX_CANDIDATES = 6;
 const MIN_ENOUGH = 3;
 const AI_MAX_MIN = 30;
-const FAR_PICK_MIN = 45;
 const TEXT_RADII = [
   { radius: 20000, minRating: 3.8, minReviews: 20 },
   { radius: 50000, minRating: 0, minReviews: 0 },
