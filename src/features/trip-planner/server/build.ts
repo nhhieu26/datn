@@ -14,6 +14,7 @@ import {
   type Duration,
 } from "./arrange";
 import { classify } from "./classify";
+import { computeGaps } from "./edit";
 import { type GPlace, placeDetails, searchNearby, textSearchNear, toCandidate, toTripPlace } from "./maps";
 
 export type BuildDeps = {
@@ -352,7 +353,17 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       legs = stops.slice(1).map(() => null);
       warnings.push(`Ngày ${d + 1}: không tính được quãng đường thực tế.`);
     }
-    days.push({ start: "08:00", end: stops.at(-1)?.time ?? "08:00", stops, legs });
+    const gaps = computeGaps(
+      stops,
+      {
+        sights: stops.filter((s) => s.slot === "visit").map((s) => ({ place: s.place, extra: false, locked: false })),
+        lunch: chosen.get(`d${d + 1}-lunch`) ?? null,
+        dinner: chosen.get(`d${d + 1}-dinner`) ?? null,
+        hotel,
+      },
+      d === plan.days.length - 1,
+    );
+    days.push({ start: "08:00", end: stops.at(-1)?.time ?? "08:00", stops, legs, gaps });
   }
   if (remaining.length) warnings.push(droppedWarning(remaining));
   return { status: "ok", itinerary: { title: input.title, days }, warnings };

@@ -379,3 +379,12 @@ describe("buildTrip lấp buổi chiều khi bữa ăn thiếu", () => {
     expect(r.warnings.some((w) => w.includes("bỏ bớt"))).toBe(false);
   });
 });
+
+describe("buildTrip gaps", () => {
+  test("buildTrip sinh gaps cho bữa không có ứng viên", async () => {
+    const { deps } = mkDeps({ places: [sight("s1"), sight("s2")] });
+    const r = await buildTrip(input(["s1", "s2"]), deps);
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(r.itinerary.days[0].gaps?.map((x) => x.slot)).toEqual(["lunch", "dinner"]);
+  });
+});
