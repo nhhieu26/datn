@@ -59,21 +59,22 @@ export function planDays(
   if (kept.length < days) warnings.push(`Có ít điểm tham quan (${kept.length}) hơn số ngày (${days}).`);
 
   const travel = (a: TripPlace | null, b: TripPlace) => travelMin(duration, a, b);
+  const end = (day: TripPlace[]) => visitsEnd(day, duration);
   const order = orderStops(kept, travel);
   const plan = splitDays(order, days, travel);
 
   // Điểm thứ 5 chỉ được xếp nếu kết thúc ≤ 17:30
   for (const day of plan)
-    if (day.length >= MAX_VISITS_PER_DAY && visitsEnd(day, travel) > LAST_VISIT_END_MAX) dropped.push(day.pop()!);
+    if (day.length >= MAX_VISITS_PER_DAY && end(day) > LAST_VISIT_END_MAX) dropped.push(day.pop()!);
 
   // Ngày kết thúc sớm: thêm điểm bị bỏ gần điểm cuối nhất nếu vẫn kết thúc ≤ 17:30; lặp đến khi không thêm được
   for (let added = true; added; ) {
     added = false;
     for (const day of plan) {
-      if (!dropped.length || !day.length || day.length >= MAX_VISITS_PER_DAY || visitsEnd(day, travel) >= EARLY_END) continue;
+      if (!dropped.length || !day.length || day.length >= MAX_VISITS_PER_DAY || end(day) >= EARLY_END) continue;
       const last = day.at(-1)!;
       const cand = dropped.reduce((best, p) => (travel(last, p) < travel(last, best) ? p : best));
-      if (visitsEnd([...day, cand], travel) > LAST_VISIT_END_MAX) continue;
+      if (end([...day, cand]) > LAST_VISIT_END_MAX) continue;
       day.push(cand);
       dropped = dropped.filter((p) => p !== cand);
       added = true;
@@ -81,16 +82,27 @@ export function planDays(
   }
 
   dropped = sights.filter((p) => dropped.includes(p));
-  if (dropped.length)
-    warnings.push(`Chỉ xếp tối đa ${MAX_VISITS_PER_DAY} điểm mỗi ngày, bỏ bớt: ${dropped.map((p) => p.name).join(", ")}.`);
+  if (dropped.length) warnings.push(droppedWarning(dropped));
   return { days: plan, dropped, warnings };
 }
 
-/** Giờ (phút) điểm tham quan cuối ngày kết thúc, tính cả bữa trưa. */
-function visitsEnd(day: TripPlace[], travel: (a: TripPlace | null, b: TripPlace) => number): number {
-  let t = DAY_START + (day.length ? MEAL_MIN : 0);
-  day.forEach((p, i) => (t += travel(i > 0 ? day[i - 1] : null, p) + VISIT_MIN));
-  return t;
+export const droppedWarning = (dropped: TripPlace[]) =>
+  `Chỉ xếp tối đa ${MAX_VISITS_PER_DAY} điểm mỗi ngày, bỏ bớt: ${dropped.map((p) => p.name).join(", ")}.`;
+
+/** Giờ (phút) điểm tham quan cuối ngày kết thúc: mô phỏng đúng cách scheduleDay xếp (có bữa trưa, chờ 11:00), chưa có hotel đầu ngày. */
+function visitsEnd(day: TripPlace[], duration: Duration): number {
+  const k = lunchIndex({ sights: day, startFrom: null, duration });
+  let cursor = DAY_START;
+  let pos: TripPlace | null = null;
+  const lunch = () => (cursor = Math.max(cursor, LUNCH_EARLIEST) + MEAL_MIN);
+  if (day.length && k === 0) lunch();
+  day.forEach((p, i) => {
+    cursor += travelMin(duration, pos, p) + VISIT_MIN;
+    pos = p;
+    if (day.length && k === i + 1) lunch();
+  });
+  // Bữa trưa xếp sau điểm cuối không làm điểm cuối kết thúc muộn hơn
+  return day.length && k === day.length ? cursor - MEAL_MIN : cursor;
 }
 
 /** Láng giềng gần nhất từ điểm đầu (ưu tiên cao nhất), rồi cải thiện bằng 2-opt (giữ nguyên điểm đầu). */
@@ -191,13 +203,43 @@ export type ScheduleInput = {
   duration: Duration;
 };
 
-export function scheduleDay(input: ScheduleInput): { stops: Stop[]; warnings: string[] } {
+/** Kết quả xếp giờ một ngày; `visitEnd` = phút điểm tham quan cuối kết thúc (DAY_START nếu ngày không có điểm). */
+export type ScheduledDay = { stops: Stop[]; warnings: string[]; visitEnd: number };
+
+/**
+ * Như scheduleDay, nhưng nếu ngày thực tế kết thúc sớm (điểm tham quan cuối xong trước 16:00) thì thêm điểm bị bỏ
+ * gần điểm cuối nhất, miễn là theo đúng cách xếp giờ của scheduleDay (có bữa/hotel thật) vẫn xong ≤ 17:30.
+ * Lặp đến khi không thêm được. Trả `sights` mới và `remaining` (điểm vẫn bị bỏ).
+ */
+export function scheduleDayFilled(
+  input: ScheduleInput,
+  dropped: TripPlace[],
+): ScheduledDay & { sights: TripPlace[]; remaining: TripPlace[] } {
+  let sights = input.sights;
+  let remaining = dropped;
+  let cur = scheduleDay(input);
+  while (remaining.length && sights.length && sights.length < MAX_VISITS_PER_DAY && cur.visitEnd < EARLY_END) {
+    const last = sights.at(-1)!;
+    const cand = remaining.reduce((best, p) =>
+      travelMin(input.duration, last, p) < travelMin(input.duration, last, best) ? p : best,
+    );
+    const next = scheduleDay({ ...input, sights: [...sights, cand] });
+    if (next.visitEnd > LAST_VISIT_END_MAX) break;
+    cur = next;
+    sights = [...sights, cand];
+    remaining = remaining.filter((p) => p !== cand);
+  }
+  return { ...cur, sights, remaining };
+}
+
+export function scheduleDay(input: ScheduleInput): ScheduledDay {
   const { dayIndex, isLastDay, sights, lunch, dinner, hotel, startFrom, duration } = input;
   const warnings: string[] = [];
   const stops: Stop[] = [];
   let cursor = DAY_START;
   let pos: TripPlace | null = startFrom;
   let endMin = DAY_START;
+  let visitEnd = DAY_START;
 
   const push = (place: TripPlace, slot: Slot, durationMin: number, earliest = 0) => {
     cursor = Math.max(cursor + travelMin(duration, pos, place), earliest);
@@ -215,6 +257,7 @@ export function scheduleDay(input: ScheduleInput): { stops: Stop[]; warnings: st
   if (lunch && k === 0) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
   sights.forEach((s, i) => {
     push(s, "visit", VISIT_MIN);
+    visitEnd = cursor;
     if (lunch && k === i + 1) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
   });
   if (dinner) push(dinner, "dinner", MEAL_MIN, DINNER_EARLIEST);
@@ -224,5 +267,5 @@ export function scheduleDay(input: ScheduleInput): { stops: Stop[]; warnings: st
     warnings.push(
       `Ngày ${dayIndex + 1}: lịch kéo dài hơn ${MAX_DAY_MIN / 60} tiếng (${formatTime(DAY_START)}–${formatTime(endMin)}).`,
     );
-  return { stops, warnings };
+  return { stops, warnings, visitEnd };
 }

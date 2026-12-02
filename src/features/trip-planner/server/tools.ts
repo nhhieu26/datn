@@ -82,7 +82,7 @@ export function createTripTools() {
         if (++arrangeCalls > MAX_ARRANGE_CALLS)
           return { status: "error" as const, message: "Đã gọi arrangeTrip quá nhiều lần trong lượt này." };
         try {
-          return await buildTrip(input);
+          return await buildTrip({ ...input, finalAttempt: arrangeCalls >= MAX_ARRANGE_CALLS });
         } catch (error) {
           console.error("arrangeTrip:", error);
           return { status: "error" as const, message: "Không dựng được lộ trình, hãy thử lại." };
@@ -94,6 +94,12 @@ export function createTripTools() {
           return {
             type: "text",
             value: [
+              ...(output.picked != null
+                ? [
+                    `Đã nhận ${output.picked} lựa chọn hợp lệ. Các slot sau chưa có lựa chọn hợp lệ — chọn lại từ đúng danh sách ứng viên rồi gọi arrangeTrip với TOÀN BỘ picks (cả các slot đã chọn trước).`,
+                    "",
+                  ]
+                : []),
               ...output.slots.flatMap((s) => [`${s.slot} | ${s.label}`, ...candidateLines(s.candidates), ""]),
               ...(output.warnings.length ? [`Cảnh báo: ${output.warnings.join("; ")}`] : []),
             ].join("\n"),

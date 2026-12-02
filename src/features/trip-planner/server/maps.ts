@@ -112,6 +112,24 @@ const fetchNearby = (
     },
   });
 
+/** Text Search thiên về một vùng tròn quanh `center` (dùng khi Nearby không ra quán/chỗ ở). */
+export const textSearchNear = async (
+  center: { lat: number; lng: number },
+  query: string,
+  radiusM: number,
+): Promise<GPlace[]> =>
+  (await cached(`t|${center.lat.toFixed(5)}|${center.lng.toFixed(5)}|${query}|${radiusM}`, () =>
+    listPlaces("places:searchText", {
+      textQuery: query,
+      regionCode: "VN",
+      languageCode: "vi",
+      pageSize: 10,
+      locationBias: {
+        circle: { center: { latitude: center.lat, longitude: center.lng }, radius: radiusM },
+      },
+    }),
+  )) ?? [];
+
 /** Chỉ gọi với place có `location`. */
 export function toTripPlace(g: GPlace): TripPlace {
   return {

@@ -26,7 +26,7 @@ export type Pick = { slot: string; placeId: string };
 
 export type BuildResult =
   | { status: "ok"; itinerary: Itinerary; warnings: string[] }
-  | { status: "needs_picks"; slots: PickSlot[]; warnings: string[] }
+  | { status: "needs_picks"; slots: PickSlot[]; warnings: string[]; picked?: number }
   | { status: "error"; message: string };
 
 export type PlaceCandidate = {

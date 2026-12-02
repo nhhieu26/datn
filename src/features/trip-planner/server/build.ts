@@ -4,24 +4,30 @@ import { computeDurationMatrix, computeLegs, type Point } from "@/lib/google-rou
 import type { BuildResult, Leg, Pick, PickSlot, PlaceCandidate, TripDay, TripPlace } from "../types";
 import {
   dinnerAnchor,
+  droppedWarning,
   estimateMinutes,
   haversineKm,
   lunchAnchor,
   planDays,
-  scheduleDay,
+  scheduleDayFilled,
   type Duration,
 } from "./arrange";
-import { type GPlace, placeDetails, searchNearby, toCandidate, toTripPlace } from "./maps";
+import { type GPlace, placeDetails, searchNearby, textSearchNear, toCandidate, toTripPlace } from "./maps";
 
 export type BuildDeps = {
   placeDetails: (id: string) => Promise<GPlace | null>;
   searchNearby: (c: Point, kind: "restaurant" | "lodging", radiusM: number) => Promise<GPlace[]>;
+  textSearchNear: (c: Point, query: string, radiusM: number) => Promise<GPlace[]>;
   computeDurationMatrix: typeof computeDurationMatrix;
   computeLegs: typeof computeLegs;
 };
-const defaultDeps: BuildDeps = { placeDetails, searchNearby, computeDurationMatrix, computeLegs };
+const defaultDeps: BuildDeps = { placeDetails, searchNearby, textSearchNear, computeDurationMatrix, computeLegs };
 
-export type BuildInput = { title: string; days: number; placeIds: string[]; destination: string; picks?: Pick[] };
+export type BuildInput = { title: string; days: number; placeIds: string[]; destination: string;
+  picks?: Pick[];
+  /** Lần gọi arrangeTrip cuối được phép: slot chưa có pick hợp lệ thì tự chọn ứng viên đầu tiên thay vì hỏi lại. */
+  finalAttempt?: boolean;
+};
 
 const MAX_OUTLIER_KM = 150;
 const MAX_MATRIX_POINTS = 25;
@@ -29,6 +35,10 @@ const MAX_CANDIDATES = 6;
 const MIN_ENOUGH = 3;
 const AI_MAX_MIN = 30;
 const FAR_PICK_MIN = 45;
+const TEXT_RADII = [
+  { radius: 20000, minRating: 3.8, minReviews: 20 },
+  { radius: 50000, minRating: 0, minReviews: 0 },
+];
 const FOOD_TYPES = ["restaurant", "cafe", "food", "meal_takeaway", "bakery", "bar"];
 
 const median = (xs: number[]) => {
@@ -110,7 +120,8 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
 
   // 6. Chia ngày
   const plan = planDays(sights, input.days, duration);
-  warnings.push(...plan.warnings);
+  // Cảnh báo "bỏ bớt" được tính lại sau khi lấp buổi chiều theo giờ thực tế
+  warnings.push(...plan.warnings.filter((w) => w !== droppedWarning(plan.dropped)));
   const anchorOf = plan.days.map((daySights) => {
     const lunch = lunchAnchor({ sights: daySights, startFrom: null, duration }) ?? sights[0];
     const dinner = dinnerAnchor({ sights: daySights, lunch: null, startFrom: null, duration }) ?? lunch;
@@ -144,6 +155,20 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       return nearbyCache.get(key)!;
     };
 
+    const textCache = new Map<string, Promise<GPlace[]>>();
+    const textNear = (c: TripPlace, query: string, radius: number) => {
+      const key = `${c.id}|${query}|${radius}`;
+      if (!textCache.has(key))
+        textCache.set(
+          key,
+          deps.textSearchNear({ lat: c.lat, lng: c.lng }, query, radius).catch((e) => {
+            console.error("buildTrip textSearch:", e);
+            return [] as GPlace[];
+          }),
+        );
+      return textCache.get(key)!;
+    };
+
     const candidatesFor = async (type: "lunch" | "dinner" | "hotel", anchor: TripPlace): Promise<PlaceCandidate[]> => {
       const isHotel = type === "hotel";
       const pool = isHotel ? aiHotels : aiFood;
@@ -168,7 +193,28 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
           .sort((a, b) => score(b) - score(a));
         if (own.length + extra.length >= MIN_ENOUGH) break;
       }
-      return [...own, ...extra].slice(0, MAX_CANDIDATES).map((g) => {
+      const found = [...own, ...extra];
+      // Nearby không đủ: Text Search quanh anchor, bán kính 20 km (lọc nhẹ), nếu vẫn rỗng thì 50 km (không lọc)
+      if (found.length < MIN_ENOUGH) {
+        const query = isHotel ? "khách sạn" : "nhà hàng";
+        const taken = new Set(found.map((g) => g.id));
+        for (const { radius, minRating, minReviews: minRev } of TEXT_RADII) {
+          if (radius === TEXT_RADII[1].radius && found.length) break;
+          const more = (await textNear(anchor, query, radius))
+            .filter((g) => {
+              if (!located(g) || taken.has(g.id) || sightIds.has(g.id) || g.businessStatus === "CLOSED_PERMANENTLY") return false;
+              if (haversineKm(anchor, { lat: g.location!.latitude, lng: g.location!.longitude }) * 1000 > radius) return false;
+              return (g.rating ?? 0) >= minRating && (g.userRatingCount ?? 0) >= minRev;
+            })
+            .sort((a, b) => score(b) - score(a));
+          for (const g of more) {
+            taken.add(g.id);
+            found.push(g);
+          }
+          if (found.length >= MIN_ENOUGH) break;
+        }
+      }
+      return found.slice(0, MAX_CANDIDATES).map((g) => {
         known.set(g.id, g);
         const km = haversineKm(anchor, { lat: g.location!.latitude, lng: g.location!.longitude });
         return { ...toCandidate(g), distanceKm: Math.round(km * 10) / 10, minutes: Math.round(minutesTo(g)) };
@@ -178,21 +224,21 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
     results = await Promise.all(slotNames.map((s) => candidatesFor(s.type, anchorFor(s))));
   }
 
+  const pickSlot = (i: number): PickSlot => {
+    const s = slotNames[i];
+    const verb = s.type === "lunch" ? "Ăn trưa gần" : s.type === "dinner" ? "Ăn tối gần" : "Chỗ nghỉ gần";
+    return { slot: s.slot, label: `Ngày ${s.day + 1} · ${verb} ${anchorFor(s).name}`, candidates: results[i] };
+  };
+
   // Lượt 1
   if (!input.picks) {
     const slots: PickSlot[] = [];
     slotNames.forEach((s, i) => {
-      const anchor = anchorFor(s);
       if (!results[i].length) {
         warnings.push(`Ngày ${s.day + 1}: không tìm được ứng viên cho ${mealName[s.type]}.`);
         return;
       }
-      const verb = s.type === "lunch" ? "Ăn trưa gần" : s.type === "dinner" ? "Ăn tối gần" : "Chỗ nghỉ gần";
-      slots.push({
-        slot: s.slot,
-        label: `Ngày ${s.day + 1} · ${verb} ${anchor.name}`,
-        candidates: results[i],
-      });
+      slots.push(pickSlot(i));
     });
     if (slots.length) return { status: "needs_picks", slots, warnings };
     // Không có ứng viên nào: xếp lịch chỉ với điểm tham quan
@@ -204,6 +250,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
   const usedMeals = new Set(sights.map((p) => p.id));
   const initialIds = new Set(unique);
   const accepted: { i: number; id: string }[] = [];
+  const unresolved: number[] = [];
   for (const [i, s] of slotNames.entries()) {
     const id = picks.get(s.slot);
     const label = `Ngày ${s.day + 1}: `;
@@ -212,12 +259,8 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       if (input.picks) warnings.push(`${label}không tìm được ứng viên cho ${mealName[s.type]}.`);
       continue;
     }
-    if (!id) {
-      warnings.push(`${label}chưa chọn được ${mealName[s.type]}, đã bỏ.`);
-      continue;
-    }
-    if (!results[i].some((c) => c.placeId === id) && !initialIds.has(id)) {
-      warnings.push("Một lựa chọn không nằm trong danh sách ứng viên, đã bỏ.");
+    if (!id || (!results[i].some((c) => c.placeId === id) && !initialIds.has(id))) {
+      unresolved.push(i);
       continue;
     }
     if (s.type !== "hotel" && usedMeals.has(id)) {
@@ -226,6 +269,17 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
     }
     if (s.type !== "hotel") usedMeals.add(id);
     accepted.push({ i, id });
+  }
+
+  // Slot có ứng viên mà chưa có pick hợp lệ: không bỏ bữa, hỏi AI chọn lại (trừ lần gọi cuối: tự chọn ứng viên đầu tiên)
+  if (unresolved.length && !input.finalAttempt)
+    return { status: "needs_picks", slots: unresolved.map(pickSlot), picked: accepted.length, warnings };
+  for (const i of unresolved) {
+    const s = slotNames[i];
+    const first = results[i].find((c) => s.type === "hotel" || !usedMeals.has(c.placeId)) ?? results[i][0];
+    if (s.type !== "hotel") usedMeals.add(first.placeId);
+    accepted.push({ i, id: first.placeId });
+    warnings.push(`Tự chọn ${first.name} cho ${pickSlot(i).label}`);
   }
 
   // Lấy chi tiết các pick song song (ưu tiên GPlace đã có từ ứng viên/placeIds, cache maps lo phần còn lại)
@@ -248,10 +302,12 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
   });
 
   const days: TripDay[] = [];
+  let remaining = plan.dropped;
   let prevHotel: TripPlace | null = null;
   for (let d = 0; d < plan.days.length; d++) {
     const hotel = chosen.get(`d${d + 1}-hotel`) ?? null;
-    const { stops, warnings: w } = scheduleDay({
+    // Giờ thực tế (theo quán/hotel đã có) có thể kết thúc sớm hơn ước lượng của planDays: lấp thêm điểm bị bỏ
+    const { stops, warnings: w, remaining: left } = scheduleDayFilled({
       dayIndex: d,
       isLastDay: d === plan.days.length - 1,
       sights: plan.days[d],
@@ -260,7 +316,8 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       hotel,
       startFrom: prevHotel,
       duration,
-    });
+    }, remaining);
+    remaining = left;
     warnings.push(...w);
     prevHotel = hotel;
 
@@ -274,5 +331,6 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
     }
     days.push({ start: "08:00", end: stops.at(-1)?.time ?? "08:00", stops, legs });
   }
+  if (remaining.length) warnings.push(droppedWarning(remaining));
   return { status: "ok", itinerary: { title: input.title, days }, warnings };
 }

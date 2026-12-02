@@ -17,11 +17,14 @@ const sight = (id: string, lat = 10, lng = 106) => g(id, lat, lng, ["tourist_att
 type Opts = {
   places: GPlace[];
   nearby?: { restaurant?: GPlace[]; lodging?: GPlace[] };
+  text?: GPlace[] | ((query: string, radiusM: number) => GPlace[]);
   routesFail?: boolean;
+  travelS?: number;
 };
-function mkDeps({ places, nearby = {}, routesFail }: Opts) {
-  const calls = { nearby: [] as string[], matrix: 0, legs: 0, details: [] as string[] };
-  const all = new Map([...places, ...(nearby.restaurant ?? []), ...(nearby.lodging ?? [])].map((p) => [p.id, p]));
+function mkDeps({ places, nearby = {}, text = [], routesFail, travelS = 600 }: Opts) {
+  const calls = { nearby: [] as string[], text: [] as string[], matrix: 0, legs: 0, details: [] as string[] };
+  const textAll = typeof text === "function" ? [] : text;
+  const all = new Map([...places, ...(nearby.restaurant ?? []), ...(nearby.lodging ?? []), ...textAll].map((p) => [p.id, p]));
   const deps: BuildDeps = {
     placeDetails: async (id) => {
       calls.details.push(id);
@@ -32,10 +35,14 @@ function mkDeps({ places, nearby = {}, routesFail }: Opts) {
       calls.nearby.push(`${kind}:${radius}`);
       return nearby[kind] ?? [];
     },
+    textSearchNear: async (_c, query, radius) => {
+      calls.text.push(`${query}:${radius}`);
+      return typeof text === "function" ? text(query, radius) : text;
+    },
     computeDurationMatrix: async (pts) => {
       calls.matrix++;
       if (routesFail) throw new Error("routes");
-      return pts.map((_, i) => pts.map((_, j) => (i === j ? 0 : 600)));
+      return pts.map((_, i) => pts.map((_, j) => (i === j ? 0 : travelS)));
     },
     computeLegs: async (pts) => {
       calls.legs++;
@@ -152,7 +159,8 @@ describe("buildTrip phase 2 (picks)", () => {
     expect(ids(r)[0].filter((s) => !s.startsWith("visit"))).toEqual(["lunch:nr0"]);
     if (r.status === "ok") expect(r.warnings.some((w) => w.includes("trùng"))).toBe(true);
 
-    const r2 = await buildTrip({ ...input(["s1"], 1), picks: [] }, deps);
+    const bare = mkDeps({ places });
+    const r2 = await buildTrip({ ...input(["s1"], 1), picks: [] }, bare.deps);
     expect(ids(r2)[0]).toEqual(["visit:s1"]);
     if (r2.status === "ok") expect(r2.warnings.some((w) => w.includes("bữa trưa"))).toBe(true);
   });
@@ -160,7 +168,7 @@ describe("buildTrip phase 2 (picks)", () => {
   test("pick cách anchor hơn 45 phút vẫn nhận nhưng cảnh báo", async () => {
     const places = [...[sight("s1"), sight("s2"), sight("s3")], g("farq", 10.3, 106, ["restaurant"])];
     const { deps } = mkDeps({ places, nearby: near });
-    const r = await buildTrip({ ...input(["s1", "s2", "s3", "farq"]), picks: [{ slot: "d1-lunch", placeId: "farq" }] }, deps);
+    const r = await buildTrip({ ...input(["s1", "s2", "s3", "farq"]), finalAttempt: true, picks: [{ slot: "d1-lunch", placeId: "farq" }] }, deps);
     expect(ids(r)[0]).toContain("lunch:farq");
     if (r.status === "ok") expect(r.warnings.some((w) => /^farq cách điểm trước bữa \d+ phút$/.test(w))).toBe(true);
   });
@@ -168,12 +176,42 @@ describe("buildTrip phase 2 (picks)", () => {
   test("pick không nằm trong ứng viên của slot hoặc placeIds ban đầu bị bỏ kèm cảnh báo", async () => {
     const other = g("stranger", 10, 106, ["restaurant"]);
     const { deps } = mkDeps({ places: [...places, other], nearby: near });
-    const r = await buildTrip({ ...input(["s1", "s2", "s3"]), picks: [{ slot: "d1-lunch", placeId: "stranger" }] }, deps);
-    expect(ids(r)[0].some((s) => s.includes("stranger"))).toBe(false);
-    if (r.status === "ok") {
-      expect(r.warnings.some((w) => w.includes("không nằm trong danh sách ứng viên"))).toBe(true);
-      expect(r.warnings.some((w) => w.includes("stranger"))).toBe(false);
-    }
+    const picks = [
+      { slot: "d1-lunch", placeId: "stranger" },
+      { slot: "d1-dinner", placeId: "nr1" },
+    ];
+    const r = await buildTrip({ ...input(["s1", "s2", "s3"]), picks }, deps);
+    // không bỏ bữa: hỏi AI chọn lại đúng slot lỗi
+    if (r.status !== "needs_picks") throw new Error(r.status);
+    expect(r.slots.map((s) => s.slot)).toEqual(["d1-lunch"]);
+    expect(r.slots[0].candidates.length).toBeGreaterThan(0);
+    expect(r.picked).toBe(1);
+    // lượt cuối: tự chọn ứng viên đầu tiên và cảnh báo
+    const last = await buildTrip({ ...input(["s1", "s2", "s3"]), picks, finalAttempt: true }, deps);
+    if (last.status !== "ok") throw new Error(last.status);
+    const lunchId = r.slots[0].candidates[0].placeId;
+    expect(ids(last)[0]).toContain(`lunch:${lunchId}`);
+    expect(ids(last)[0].some((s) => s.includes("stranger"))).toBe(false);
+    expect(last.warnings.some((w) => w === `Tự chọn ${lunchId} cho ${r.slots[0].label}`)).toBe(true);
+  });
+
+  test("thiếu pick của slot có ứng viên → needs_picks chỉ gồm slot thiếu; đủ pick hợp lệ → ok", async () => {
+    const { deps } = mkDeps({ places, nearby: near });
+    const r = await buildTrip({ ...input(["s1", "s2", "s3"], 2), picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
+    if (r.status !== "needs_picks") throw new Error(r.status);
+    expect(r.slots.map((s) => s.slot)).toEqual(["d1-dinner", "d1-hotel", "d2-lunch", "d2-dinner"]);
+    expect(r.picked).toBe(1);
+    const ok = await buildTrip(
+      {
+        ...input(["s1", "s2", "s3"], 1),
+        picks: [
+          { slot: "d1-lunch", placeId: "nr0" },
+          { slot: "d1-dinner", placeId: "nr1" },
+        ],
+      },
+      deps,
+    );
+    expect(ok.status).toBe("ok");
   });
 
   test("slot không có ứng viên chỉ cảnh báo một lần", async () => {
@@ -188,13 +226,13 @@ describe("buildTrip phase 2 (picks)", () => {
 
   test("call 2 dùng lại GPlace nearby, không gọi placeDetails lại", async () => {
     const { deps, calls } = mkDeps({ places, nearby: near });
-    await buildTrip({ ...input(["s1", "s2", "s3"]), picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
+    await buildTrip({ ...input(["s1", "s2", "s3"]), finalAttempt: true, picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
     expect(calls.details).not.toContain("nr0");
   });
 
   test("Routes lỗi vẫn ok kèm cảnh báo", async () => {
     const { deps } = mkDeps({ places, nearby: near, routesFail: true });
-    const r = await buildTrip({ ...input(["s1", "s2", "s3"]), picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
+    const r = await buildTrip({ ...input(["s1", "s2", "s3"]), finalAttempt: true, picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
     expect(r.status).toBe("ok");
     if (r.status === "ok") {
       expect(r.warnings.length).toBeGreaterThan(0);
@@ -230,5 +268,73 @@ describe("buildTrip chung", () => {
     const { deps, calls } = mkDeps({ places });
     await buildTrip({ ...input(places.map((p) => p.id), 7), picks: [] }, deps);
     expect(calls.matrix).toBe(0);
+  });
+});
+
+describe("buildTrip mở rộng tìm ứng viên (text search)", () => {
+  const places = [sight("s1")];
+  const textR = (n: number, extra: Partial<GPlace> = {}, lat = 10.1) =>
+    Array.from({ length: n }, (_, i) => g(`tx${i}`, lat, 106, ["restaurant"], { rating: 3.9, userRatingCount: 30, ...extra }));
+
+  test("nearby rỗng → dùng text search bán kính 20 km, lọc rating >= 3.8 và reviews >= 20", async () => {
+    const text = [
+      ...textR(2),
+      g("lowr", 10.1, 106, ["restaurant"], { rating: 3.5, userRatingCount: 100 }),
+      g("fewr", 10.1, 106, ["restaurant"], { rating: 4.5, userRatingCount: 5 }),
+      g("toofar", 10.3, 106, ["restaurant"], { rating: 4.5, userRatingCount: 500 }), // ~33 km
+    ];
+    const { deps, calls } = mkDeps({ places, text });
+    const r = await buildTrip(input(["s1"]), deps);
+    if (r.status !== "needs_picks") throw new Error(r.status);
+    expect(r.slots[0].candidates.map((c) => c.placeId).sort()).toEqual(["tx0", "tx1"]);
+    expect(calls.text).toContain("nhà hàng:20000");
+    expect(calls.text.some((t) => t.endsWith(":50000"))).toBe(false);
+  });
+
+  test("khách sạn dùng truy vấn 'khách sạn'", async () => {
+    const { deps, calls } = mkDeps({ places, text: (q) => (q === "khách sạn" ? [g("htx", 10.05, 106, ["lodging"])] : []) });
+    const r = await buildTrip(input(["s1"], 2), deps);
+    if (r.status !== "needs_picks") throw new Error(r.status);
+    expect(r.slots.map((s) => s.slot)).toEqual(["d1-hotel"]);
+    expect(calls.text).toContain("khách sạn:20000");
+  });
+
+  test("vẫn rỗng → text search 50 km không lọc rating/reviews", async () => {
+    const text = (_q: string, radius: number) =>
+      radius === 50000 ? [g("wide", 10.3, 106, ["restaurant"], { rating: 3.0, userRatingCount: 2 })] : [];
+    const { deps, calls } = mkDeps({ places, text });
+    const r = await buildTrip(input(["s1"]), deps);
+    if (r.status !== "needs_picks") throw new Error(r.status);
+    expect(r.slots[0].candidates.map((c) => c.placeId)).toEqual(["wide"]);
+    expect(calls.text).toContain("nhà hàng:50000");
+  });
+
+  test("tất cả đều rỗng → bỏ slot và cảnh báo", async () => {
+    const { deps } = mkDeps({ places });
+    const r = await buildTrip(input(["s1"]), deps);
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(r.warnings.some((w) => w.includes("bữa trưa"))).toBe(true);
+  });
+
+  test("text search lỗi không làm hỏng lượt", async () => {
+    const { deps } = mkDeps({ places });
+    deps.textSearchNear = async () => {
+      throw new Error("boom");
+    };
+    const r = await buildTrip(input(["s1"]), deps);
+    expect(r.status).toBe("ok");
+  });
+});
+
+describe("buildTrip lấp buổi chiều khi bữa ăn thiếu", () => {
+  test("ngày thực tế kết thúc 15:15 (không có bữa) nhận điểm bị bỏ gần cuối", async () => {
+    // 25 phút giữa các điểm. Ước lượng có bữa trưa: 4 điểm xong 16:15, điểm 5 xong 17:50 > 17:30 → s5 bị bỏ.
+    // Thực tế không có quán nào (không ứng viên) → 4 điểm xong 15:15, s5 xếp thêm vẫn xong 16:50.
+    const places = ["s1", "s2", "s3", "s4", "s5"].map((id) => sight(id));
+    const { deps } = mkDeps({ places, travelS: 25 * 60 });
+    const r = await buildTrip(input(["s1", "s2", "s3", "s4", "s5"]), deps);
+    if (r.status !== "ok") throw new Error(r.status);
+    expect(ids(r)[0].filter((s) => s.startsWith("visit")).length).toBe(5);
+    expect(r.warnings.some((w) => w.includes("bỏ bớt"))).toBe(false);
   });
 });
