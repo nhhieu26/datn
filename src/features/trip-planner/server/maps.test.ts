@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { clearMapsCache, placeDetails, searchNearby } from "./maps";
+import { clearMapsCache, placeDetails, searchNearby, textSearch } from "./maps";
 
 const realFetch = globalThis.fetch;
 let calls = 0;
@@ -42,6 +42,31 @@ describe("maps cache", () => {
     await placeDetails("p1");
     expect(calls).toBe(2);
     await placeDetails("p1");
+    expect(calls).toBe(2);
+  });
+
+  test("listPlaces (textSearch) cache trước placeDetails khi có id và location", async () => {
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(
+        JSON.stringify({
+          places: [
+            { id: "p_cached", location: { latitude: 20.1, longitude: 105.9 }, displayName: { text: "Quán A" } },
+            { id: "p_noloc", displayName: { text: "Quán B" } },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    await textSearch("Quán A");
+    expect(calls).toBe(1);
+
+    const hit = await placeDetails("p_cached");
+    expect(hit?.displayName?.text).toBe("Quán A");
+    expect(calls).toBe(1);
+
+    await placeDetails("p_noloc");
     expect(calls).toBe(2);
   });
 });

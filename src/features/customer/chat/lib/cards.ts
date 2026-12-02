@@ -1,4 +1,5 @@
 import { formatVnd } from "@/features/customer/components/cards/card-parts";
+import { photoUrl } from "@/features/trip-planner/lib/format";
 import type { ChatMessage } from "./tools";
 
 export type CardKind = "Tour" | "Khách sạn" | "Nhà hàng" | "Điểm đến";
@@ -43,13 +44,13 @@ export function getCards(message: ChatMessage): Card[] {
       }
     }
 
-    if (part.type === "tool-searchPlaces" && part.state === "output-available" && part.output.status === "ok") {
+    if (part.type === "tool-showPlaces" && part.state === "output-available" && part.output.status === "ok") {
       for (const p of part.output.places) {
         cards.set(p.url, {
           kind: PLACE_KIND[p.kind],
           title: p.name,
           url: p.url,
-          image: p.image ?? "/image-notfound.png",
+          image: photoUrl(p.photo) ?? "/image-notfound.png",
           subtitle: p.type,
           highlight: p.address,
           label: "Xem trên Google Maps",

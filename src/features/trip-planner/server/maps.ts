@@ -15,6 +15,7 @@ const FIELDS = [
   "photos",
   "googleMapsUri",
   "types",
+  "primaryTypeDisplayName",
 ];
 
 export type GPlace = {
@@ -28,6 +29,7 @@ export type GPlace = {
   photos?: { name: string }[];
   googleMapsUri?: string;
   types?: string[];
+  primaryTypeDisplayName?: { text: string };
 };
 
 function apiKey() {
@@ -52,15 +54,25 @@ async function call(path: string, fieldMask: string, body?: object): Promise<Res
 async function listPlaces(path: string, body: object): Promise<GPlace[]> {
   const res = await call(path, FIELDS.map((f) => `places.${f}`).join(","), body);
   if (!res.ok) throw new Error(`Google Places ${res.status}`);
-  return ((await res.json()) as { places?: GPlace[] }).places ?? [];
+  const places = ((await res.json()) as { places?: GPlace[] }).places ?? [];
+  for (const g of places) {
+    if (g.id && g.location) setCache(`d|${g.id}`, g);
+  }
+  return places;
 }
 
-// Cache TTL trong bộ nhớ: lượt 2 của arrangeTrip tính lại đúng các request của lượt 1.
+// Cache TTL trong bộ nhớ: lượt 2 của arrangeTrip (và showPlaces sau findPlace) trúng cache ngay.
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX = 500;
 const cache = new Map<string, { at: number; value: unknown }>();
 
 export const clearMapsCache = () => cache.clear();
+
+function setCache(key: string, value: unknown) {
+  cache.delete(key);
+  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
+  cache.set(key, { at: Date.now(), value });
+}
 
 /** Chỉ cache kết quả thành công (lỗi throw và null không được cache). */
 async function cached<T>(key: string, load: () => Promise<T | null>): Promise<T | null> {
@@ -68,10 +80,7 @@ async function cached<T>(key: string, load: () => Promise<T | null>): Promise<T 
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as T;
   cache.delete(key);
   const value = await load();
-  if (value != null) {
-    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-    cache.set(key, { at: Date.now(), value });
-  }
+  if (value != null) setCache(key, value);
   return value;
 }
 

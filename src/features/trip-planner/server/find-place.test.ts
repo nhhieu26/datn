@@ -99,4 +99,14 @@ describe("createPlaceFinder", () => {
     expect(r).toEqual({ status: "limit", message: "Đã tra đủ địa điểm. Gọi arrangeTrip ngay với các placeId đã chọn." });
     expect(calls.length).toBe(30);
   });
+
+  test("cho phép tùy chỉnh limit và limitMessage", async () => {
+    mockFetch(() => json([g("a", "A")]));
+    const find = createPlaceFinder(2, "Đã tra đủ địa điểm. Gọi showPlaces ngay.");
+    await find("A", "X");
+    await find("B", "X");
+    const r = await find("C", "X");
+    expect(r).toEqual({ status: "limit", message: "Đã tra đủ địa điểm. Gọi showPlaces ngay." });
+    expect(calls.length).toBe(2);
+  });
 });
