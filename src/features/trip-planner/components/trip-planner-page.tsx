@@ -2,9 +2,9 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
-import { ArrowUpIcon, ListIcon, RouteIcon, SparklesIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, SparklesIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
@@ -16,12 +16,11 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { QuestionPanel } from "@/features/customer/chat/components/question-panel";
-import { PageBanner } from "@/features/customer/components/page-banner";
 import { takePendingPrompt, type Trip, updateTrip } from "../lib/storage";
 import { useTrips } from "../lib/use-trips";
 import type { TripChatMessage } from "../server/tools";
 import type { Itinerary } from "../types";
-import { ItineraryList } from "./itinerary-list";
+import { ItineraryTimeline } from "./itinerary-timeline";
 import { TripMap } from "./trip-map";
 import { TripMessage } from "./trip-message";
 
@@ -29,6 +28,13 @@ const SUGGESTIONS = [
   "Lộ trình 1 ngày khám phá Ninh Bình, thích hang động và ăn dê núi",
   "2 ngày 1 đêm ở Đà Lạt, thích cà phê view đẹp và chụp ảnh",
   "3 ngày Đà Nẵng – Hội An cho gia đình có trẻ nhỏ",
+];
+
+type Tab = "itinerary" | "map" | "chat";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "itinerary", label: "Lộ trình" },
+  { id: "map", label: "Bản đồ" },
+  { id: "chat", label: "Chat" },
 ];
 
 type Part = TripChatMessage["parts"][number];
@@ -66,24 +72,20 @@ export function TripPlannerPage({ id }: { id: string }) {
 
   return (
     <div className="font-[family-name:var(--font-dm-sans)] text-new-paragraph">
-      <PageBanner
-        items={[{ label: "Trang chủ", href: "/" }, { label: "Lộ trình", href: "/trip-planner" }, { label: "Lập lộ trình" }]}
-        title="Lập lộ trình"
-      />
-      <section className="page-x py-10">
-        {trip === undefined ? (
-          <div className="h-[740px] animate-pulse rounded-md bg-new-section-bg" />
-        ) : trip === null ? (
+      {trip === undefined ? (
+        <div className="h-[calc(100dvh-5rem)] animate-pulse bg-new-section-bg" />
+      ) : trip === null ? (
+        <section className="page-x py-10">
           <div className="rounded-md bg-new-section-bg p-10 text-center">
             <p className="text-lg font-semibold text-new-title">Không tìm thấy lộ trình này trên trình duyệt.</p>
             <Link className="mt-3 inline-block font-semibold text-new-teal-cta hover:underline" href="/trip-planner">
               Về danh sách lộ trình
             </Link>
           </div>
-        ) : (
-          <TripWorkspace initialTrip={trip} key={trip.id} />
-        )}
-      </section>
+        </section>
+      ) : (
+        <TripWorkspace initialTrip={trip} key={trip.id} />
+      )}
     </div>
   );
 }
@@ -93,6 +95,8 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const [input, setInput] = useState("");
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  // Tab hiển thị trên mobile (<lg)
+  const [tab, setTab] = useState<Tab>(initialTrip.itinerary ? "itinerary" : "chat");
   const [transport] = useState(() => new DefaultChatTransport({ api: "/api/trip-chat" }));
 
   const { messages, sendMessage, status, stop, error, regenerate, addToolOutput } = useChat<TripChatMessage>({
@@ -109,6 +113,13 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const latest = useMemo(() => latestItinerary(messages), [messages]);
   const itinerary = latest?.itinerary ?? trip.itinerary;
   const warnings = latest?.warnings ?? trip.warnings ?? NO_WARNINGS;
+
+  // Lần đầu có lộ trình → chuyển sang tab "Lộ trình" (mobile)
+  const hadItinerary = useRef(Boolean(itinerary));
+  useEffect(() => {
+    if (itinerary && !hadItinerary.current) setTab("itinerary");
+    hadItinerary.current = Boolean(itinerary);
+  }, [itinerary]);
 
   // Lưu vào localStorage khi AI trả lời xong hoặc lộ trình thay đổi
   useEffect(() => {
@@ -144,54 +155,65 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   }
 
   return (
-    <div className="flex flex-col gap-[30px] lg:flex-row lg:items-start">
-      {/* Cột trái: bản đồ + lộ trình */}
-      <div className="flex min-w-0 flex-col gap-4 rounded-md bg-new-section-bg p-6 lg:h-[740px] lg:flex-1">
-        <div className="flex items-center gap-2">
-          <RouteIcon className="size-5 text-new-teal-cta" />
-          <h2 className="min-w-0 flex-1 truncate text-lg font-semibold text-new-title">
-            {itinerary?.title ?? "Lộ trình của bạn"}
-          </h2>
-          <Link className="flex items-center gap-1 text-sm font-medium text-new-teal-cta hover:underline" href="/trip-planner">
-            <ListIcon className="size-4" /> Lộ trình đã lưu
-          </Link>
-        </div>
-        <div className="h-[300px] shrink-0 lg:h-[42%]">
-          <TripMap activeKey={activeKey} itinerary={itinerary} onSelect={setActiveKey} selectedDay={selectedDay} />
-        </div>
-        <div className="min-h-[320px] flex-1 lg:min-h-0">
-          {itinerary ? (
-            <ItineraryList
-              activeKey={activeKey}
-              itinerary={itinerary}
-              onActivate={setActiveKey}
-              onSelectDay={(d) => {
-                setSelectedDay(d);
-                setActiveKey(null);
-              }}
-              selectedDay={selectedDay !== null && selectedDay < itinerary.days.length ? selectedDay : null}
-              warnings={warnings}
-            />
-          ) : (
-            <div className="flex h-full flex-col justify-center rounded bg-white p-6 text-sm">
-              <p className="font-semibold text-new-title">Chưa có lộ trình</p>
-              <p className="mt-1">
-                Hãy cho Roamly AI biết bạn muốn đi đâu, bao nhiêu ngày và sở thích. AI sẽ tìm điểm tham quan, quán ăn và chỗ
-                ở trên Google Maps rồi sắp xếp theo quãng đường thực tế.
-              </p>
-            </div>
-          )}
-        </div>
+    <div className="flex h-[calc(100dvh-5rem)] flex-col overflow-hidden">
+      {/* Thanh tab (mobile) */}
+      <div className="flex shrink-0 border-b border-new-chip bg-white lg:hidden" role="tablist">
+        {TABS.map((t) => (
+          <button
+            aria-selected={tab === t.id}
+            className={`flex-1 border-b-2 py-2.5 text-sm font-semibold transition-colors ${
+              tab === t.id ? "border-new-teal-cta text-new-teal-cta" : "border-transparent text-new-title"
+            }`}
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            role="tab"
+            type="button"
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {/* Khung chat */}
-      <div className="flex h-[740px] max-h-[calc(100dvh-6rem)] min-h-[540px] w-full flex-col rounded-md bg-new-section-bg p-6 lg:w-[480px] lg:shrink-0 xl:w-[520px]">
-        <div className="mb-4 flex items-center gap-2">
-          <SparklesIcon className="size-5 text-new-teal-cta" />
-          <h1 className="text-lg font-semibold text-new-title">Lập lộ trình cùng Roamly AI</h1>
+      <div className="relative min-h-0 flex-1 lg:flex">
+        {/* Cột trái: lộ trình dạng timeline */}
+        <div
+          className={`absolute inset-0 min-w-0 bg-white lg:static lg:inset-auto lg:visible lg:w-[360px] lg:shrink-0 lg:border-r lg:border-new-chip ${
+            tab === "itinerary" ? "" : "invisible"
+          }`}
+        >
+          <ItineraryTimeline
+            activeKey={activeKey}
+            itinerary={itinerary}
+            onActivate={(key) => {
+              setActiveKey(key);
+              if (key) setTab("map");
+            }}
+            onSelectDay={(d) => {
+              setSelectedDay(d);
+              setActiveKey(null);
+            }}
+            selectedDay={itinerary && selectedDay !== null && selectedDay < itinerary.days.length ? selectedDay : null}
+            warnings={warnings}
+          />
         </div>
 
-        <div className="relative min-h-0 flex-1 rounded bg-white p-4">
+        {/* Cột giữa: bản đồ + tìm kiếm */}
+        <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
+          <TripMap activeKey={activeKey} itinerary={itinerary} onSelect={setActiveKey} selectedDay={selectedDay} />
+        </div>
+
+        {/* Cột phải: khung chat */}
+        <div
+          className={`absolute inset-0 flex min-w-0 flex-col bg-white p-4 lg:static lg:inset-auto lg:visible lg:w-[420px] lg:shrink-0 lg:border-l lg:border-new-chip ${
+            tab === "chat" ? "" : "invisible"
+          }`}
+        >
+          <div className="mb-3 flex shrink-0 items-center gap-2">
+            <SparklesIcon className="size-5 text-new-teal-cta" />
+            <h1 className="text-lg font-semibold text-new-title">Lập lộ trình cùng Roamly AI</h1>
+          </div>
+
+        <div className="relative min-h-0 flex-1">
           {messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
               <p className="text-base font-medium text-new-title">Bạn muốn đi đâu, trong bao lâu?</p>
@@ -293,6 +315,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
             </form>
           )}
         </div>
+      </div>
       </div>
     </div>
   );
