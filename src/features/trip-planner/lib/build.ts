@@ -1,81 +1,61 @@
 import { getPlacesByIds } from "@/features/customer/chat/lib/places";
 import { computeDurationMatrix, computeLegs } from "@/lib/google-routes";
-import {
-  type Day,
-  type Itinerary,
-  type ItineraryInput,
-  optimizeDay,
-  type Stop,
-  sortStops,
-  type TravelMode,
-  validateDay,
-} from "./itinerary";
+import { arrangeDays, estimateMatrix } from "./arrange";
+import type { Day, Itinerary } from "./itinerary";
 
-const MAX_STOPS_PER_DAY = 25;
+// Giới hạn của Routes API computeRouteMatrix
+const MAX_MATRIX_PLACES = 25;
 
 export type BuildResult =
   | { status: "ok"; itinerary: Itinerary; warnings: string[] }
-  | { status: "invalid"; issues: string[] };
+  | { status: "error"; message: string };
 
 /**
- * Dựng lộ trình từ danh sách placeId: đọc tọa độ trong DB, kiểm tra quy tắc bữa ăn,
- * tối ưu thứ tự điểm tham quan và tính các chặng theo đường đi thực tế.
- * `strict`: vi phạm quy tắc → trả "invalid" (dùng cho AI để tự sửa); ngược lại chỉ cảnh báo
- * (dùng khi người dùng tự xóa điểm trên giao diện).
+ * Dựng lộ trình từ danh sách placeId: đọc tọa độ trong DB, để code xếp ngày/giờ
+ * (arrangeDays) rồi tính các chặng theo đường đi thực tế.
  */
-export async function buildItinerary(
-  input: ItineraryInput,
-  mode: TravelMode,
-  { strict, optimize = true }: { strict: boolean; optimize?: boolean },
-): Promise<BuildResult> {
-  const places = await getPlacesByIds(input.days.flatMap((d) => d.stops.map((s) => s.placeId)));
-  const issues: string[] = [];
+export async function buildTrip(input: { title: string; days: number; placeIds: string[] }): Promise<BuildResult> {
+  const warnings: string[] = [];
 
-  const days = input.days.map((d, i) => {
-    const label = `Ngày ${i + 1}`;
-    if (d.stops.length > MAX_STOPS_PER_DAY) issues.push(`${label}: tối đa ${MAX_STOPS_PER_DAY} điểm dừng.`);
-    const stops: Stop[] = [];
-    for (const s of d.stops) {
-      const place = places.get(s.placeId);
-      if (place) stops.push({ ...s, place });
-      else issues.push(`${label}: placeId "${s.placeId}" không tồn tại; chỉ dùng id từ kết quả tìm kiếm.`);
-    }
-    const day = { ...d, stops: sortStops(stops) };
-    issues.push(...validateDay(day, label));
-    return day;
+  const ids = [...new Set(input.placeIds)];
+  const found = await getPlacesByIds(ids);
+  const places = ids.flatMap((id) => {
+    const place = found.get(id);
+    return place ? [place] : [];
   });
+  const missing = ids.length - places.length;
+  if (missing > 0) warnings.push(`Bỏ qua ${missing} placeId không tồn tại.`);
+  if (places.length === 0) return { status: "error", message: "Không có địa điểm hợp lệ để xếp lộ trình." };
 
-  if (strict && issues.length > 0) return { status: "invalid", issues };
-  const warnings = strict ? [] : [...issues];
+  const points = places.map((p) => ({ lat: p.lat, lng: p.lng }));
+  let matrix = estimateMatrix(points);
+  if (places.length <= MAX_MATRIX_PLACES) {
+    try {
+      matrix = await computeDurationMatrix(points, "car");
+    } catch (error) {
+      console.error("computeDurationMatrix:", error);
+      warnings.push("Chưa lấy được thời gian di chuyển thực tế, đang ước lượng theo khoảng cách.");
+    }
+  }
 
-  const built = await Promise.all(
-    days.map(async (day, i): Promise<Day> => {
-      const label = `Ngày ${i + 1}`;
-      let stops = day.stops;
-      const points = () => stops.map((s) => ({ lat: s.place.lat, lng: s.place.lng }));
+  const arranged = arrangeDays(places, input.days, matrix);
+  warnings.push(...arranged.warnings);
 
-      if (optimize && stops.length > 2) {
-        try {
-          const matrix = await computeDurationMatrix(points(), mode);
-          const optimized = optimizeDay(stops, matrix, label);
-          stops = optimized.stops;
-          warnings.push(...optimized.warnings);
-        } catch (error) {
-          console.error("computeDurationMatrix:", error);
-          warnings.push(`${label}: chưa tối ưu được thứ tự do lỗi dịch vụ chỉ đường.`);
-        }
-      }
-
+  const days = await Promise.all(
+    arranged.days.map(async (day, i): Promise<Day> => {
       let legs: Day["legs"] = [];
       try {
-        legs = await computeLegs(points(), mode);
+        legs = await computeLegs(
+          day.stops.map((s) => ({ lat: s.place.lat, lng: s.place.lng })),
+          "car",
+        );
       } catch (error) {
         console.error("computeLegs:", error);
-        warnings.push(`${label}: chưa tính được quãng đường (${error instanceof Error ? error.message : "lỗi"}).`);
+        warnings.push(`Ngày ${i + 1}: chưa tính được quãng đường (${error instanceof Error ? error.message : "lỗi"}).`);
       }
-      return { ...day, stops, legs };
+      return { ...day, legs };
     }),
   );
 
-  return { status: "ok", itinerary: { title: input.title, days: built }, warnings };
+  return { status: "ok", itinerary: { title: input.title, days }, warnings };
 }
