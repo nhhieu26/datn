@@ -5,18 +5,34 @@ import type { TripChatMessage } from "../server/tools";
 import type { BuildResult, Itinerary } from "../types";
 import type { Trip } from "./storage";
 
+/** Hotel của chính ngày `di`: stop cuối nếu là hotel và không phải hotel đầu ngày (ngày chỉ có hotel đầu ngày thì không có hotel riêng). */
+function ownHotelId(it: Itinerary, di: number): string | null {
+  const stops = it.days[di]?.stops ?? [];
+  const last = stops.at(-1);
+  if (!last || last.slot !== "hotel") return null;
+  if (stops.length === 1 && isLeadingHotel(it, di)) return null;
+  return last.place.id;
+}
+
+/** stops[0] của ngày `di` là khách sạn đêm trước (do server tự thêm), không phải điểm của ngày đó. */
+export function isLeadingHotel(it: Itinerary, di: number): boolean {
+  if (di <= 0) return false;
+  const first = it.days[di]?.stops[0];
+  return first?.slot === "hotel" && first.place.id === ownHotelId(it, di - 1);
+}
+
 /** Số stop đầu ngày bị bỏ khi đổi sang EditDay (khách sạn đêm trước: 1 hoặc 0). */
-const leading = (stops: { slot: string }[]) => (stops[0]?.slot === "hotel" ? 1 : 0);
+const leading = (it: Itinerary, di: number) => (isLeadingHotel(it, di) ? 1 : 0);
 
 export function toEditDays(it: Itinerary): EditDay[] {
-  return it.days.map((d) => ({
-    stops: d.stops.slice(leading(d.stops)).map((s) => ({ place: s.place, slot: s.slot, ...(s.locked ? { locked: true } : {}) })),
+  return it.days.map((d, di) => ({
+    stops: d.stops.slice(leading(it, di)).map((s) => ({ place: s.place, slot: s.slot, ...(s.locked ? { locked: true } : {}) })),
   }));
 }
 
 /** Chỉ số trong itinerary → chỉ số trong EditDay (có thể âm nếu trỏ vào hotel đầu ngày). */
 function editIndex(it: Itinerary, di: number, si: number): number {
-  return si - leading(it.days[di]?.stops ?? []);
+  return si - leading(it, di);
 }
 
 type Pos = { di: number; si: number };

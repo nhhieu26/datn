@@ -21,12 +21,11 @@ const ids = (d: DayParts) => d.sights.map((s) => s.place.id);
 const stop = (p: TripPlace, slot: Stop["slot"]): Stop => ({ time: "08:00", slot, durationMin: 60, place: p });
 
 describe("toParts", () => {
-  test("toParts tách sights, quán, khách sạn và bỏ hotel đầu ngày", () => {
-    const [h0, a, e, l, d, h1] = ["h0", "a", "e", "l", "d", "h1"].map((x) => mk(x));
+  test("toParts tách sights, quán, khách sạn (mọi hotel trong EditDay là của ngày đó)", () => {
+    const [a, e, l, d, h1] = ["a", "e", "l", "d", "h1"].map((x) => mk(x));
     const days: EditDay[] = [
       {
         stops: [
-          { place: h0, slot: "hotel" },
           { place: a, slot: "visit", locked: true },
           { place: e, slot: "extra" },
           { place: l, slot: "lunch" },
@@ -41,6 +40,11 @@ describe("toParts", () => {
       ["e", true, false],
     ]);
     expect([p.lunch?.id, p.dinner?.id, p.hotel?.id]).toEqual(["l", "d", "h1"]);
+  });
+
+  test("toParts giữ hotel ở đầu EditDay", () => {
+    const [p] = toParts([{ stops: [{ place: mk("h"), slot: "hotel" }] }]);
+    expect(p.hotel?.id).toBe("h");
   });
 });
 

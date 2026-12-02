@@ -30,7 +30,7 @@ import {
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { dayDirectionsUrl } from "../lib/directions";
-import { canRemove } from "../lib/edit-client";
+import { canRemove, isLeadingHotel } from "../lib/edit-client";
 import {
   dayColor,
   formatKm,
@@ -429,8 +429,7 @@ export function ItineraryTimeline({
                           {day.stops.map((stop, si) => {
                             const key = `${di}-${si}`;
                             const sight = isSight(stop.slot);
-                            const leadingHotel =
-                              si === 0 && stop.slot === "hotel" && di > 0;
+                            const leadingHotel = si === 0 && isLeadingHotel(itinerary, di);
                             return [
                               <StopRow
                                 active={activeKey === key}

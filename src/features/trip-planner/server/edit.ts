@@ -31,7 +31,7 @@ export function toParts(days: EditDay[]): DayParts[] {
       dinner: null,
       hotel: null,
     };
-    stops.forEach((s, i) => {
+    stops.forEach((s) => {
       if (s.slot === "visit" || s.slot === "extra")
         part.sights.push({
           place: s.place,
@@ -40,7 +40,7 @@ export function toParts(days: EditDay[]): DayParts[] {
         });
       else if (s.slot === "lunch") part.lunch = s.place;
       else if (s.slot === "dinner") part.dinner = s.place;
-      else if (i > 0) part.hotel = s.place; // hotel đầu ngày là khách sạn đêm trước
+      else part.hotel = s.place; // EditDay đã bỏ hotel đêm trước: mọi hotel là của chính ngày đó
     });
     return part;
   });

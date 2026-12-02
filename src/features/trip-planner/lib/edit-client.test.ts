@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { toParts } from "../server/edit";
 import type { TripChatMessage } from "../server/tools";
 import type { Itinerary, Slot, Stop, TripDay, TripPlace } from "../types";
 import {
   canRemove,
   hasPlace,
+  isLeadingHotel,
   isStaleResponse,
   migrateTrip,
   moveStop,
@@ -112,5 +114,38 @@ describe("isStaleResponse", () => {
     expect(isStaleResponse(itinerary, itinerary)).toBe(false);
     expect(isStaleResponse(itinerary, { ...itinerary })).toBe(true);
     expect(isStaleResponse(itinerary, null)).toBe(true);
+  });
+});
+
+describe("hotel đầu ngày / hotel của ngày", () => {
+  // Ngày 1 chỉ có hotel h0; ngày 2: h0 (đêm trước) + h1; ngày 3: h1 (đêm trước) + c
+  const hotelOnly: Itinerary = {
+    title: "T",
+    days: [day([stop("h0", "hotel")]), day([stop("h0", "hotel"), stop("h1", "hotel")]), day([stop("h1", "hotel"), stop("c")])],
+  };
+  test("isLeadingHotel", () => {
+    expect(isLeadingHotel(hotelOnly, 0)).toBe(false); // ngày 1: hotel của chính nó
+    expect(isLeadingHotel(hotelOnly, 1)).toBe(true);
+    expect(isLeadingHotel(hotelOnly, 2)).toBe(true);
+    expect(isLeadingHotel(itinerary, 1)).toBe(true);
+    expect(isLeadingHotel(itinerary, 0)).toBe(false);
+  });
+  test("ngày trước chỉ có hotel đầu ngày thì không có hotel riêng", () => {
+    const it: Itinerary = { title: "T", days: [day([stop("a"), stop("h0", "hotel")]), day([stop("h0", "hotel")]), day([stop("h0", "hotel"), stop("c")])] };
+    expect(isLeadingHotel(it, 1)).toBe(true);
+    expect(isLeadingHotel(it, 2)).toBe(false); // ngày 2 không có hotel riêng
+  });
+  test("hotel khác id với hotel ngày trước không phải hotel đầu ngày", () => {
+    const it: Itinerary = { title: "T", days: [day([stop("a"), stop("h0", "hotel")]), day([stop("hx", "hotel"), stop("c")])] };
+    expect(isLeadingHotel(it, 1)).toBe(false);
+  });
+  test("toEditDays -> toParts giữ hotel riêng của ngày", () => {
+    const parts = toParts(toEditDays(hotelOnly));
+    expect(parts.map((p) => p.hotel?.id ?? null)).toEqual(["h0", "h1", null]);
+  });
+  test("canRemove true với hotel riêng ngày 1, false với hotel đầu ngày", () => {
+    expect(canRemove(hotelOnly, 0, 0)).toBe(true);
+    expect(canRemove(hotelOnly, 1, 0)).toBe(false);
+    expect(canRemove(hotelOnly, 1, 1)).toBe(true);
   });
 });
