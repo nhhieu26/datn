@@ -7,8 +7,8 @@ import {
   type UIMessage,
 } from "ai";
 import { after } from "next/server";
-import { TRIP_MODEL, tripInstructions } from "@/features/trip-planner/lib/prompt";
-import { createTripTools } from "@/features/trip-planner/lib/tools";
+import { TRIP_MODEL, tripInstructions } from "@/features/trip-planner/server/prompt";
+import { createTripTools } from "@/features/trip-planner/server/tools";
 import { auth } from "@/lib/auth";
 import { flushTelemetry, withTrace } from "@/lib/telemetry";
 import { vertex } from "@/lib/vertex";

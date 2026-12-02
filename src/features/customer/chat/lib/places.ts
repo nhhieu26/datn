@@ -221,8 +221,7 @@ async function fetchArea(location: string): Promise<AreaResult> {
 
 // Tra theo tên riêng: nơi nổi tiếng của một địa danh thường ở huyện lân cận (vd chùa Côn Sơn cách
 // TP Hải Dương ~30km), nên không khóa trong khung khu vực mà chỉ giới hạn bán kính.
-const NAME_LOOKUP_MIN_RADIUS_KM = 50;
-const NAME_LOOKUP_MARGIN_KM = 20;
+const NAME_LOOKUP_RADIUS_KM = 50;
 const MIN_NAME_OVERLAP = 0.5;
 
 const tokens = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -247,22 +246,16 @@ const center = (v: Viewport): LatLng => ({
   longitude: (v.low.longitude + v.high.longitude) / 2,
 });
 
-export type PlaceLookup =
-  | { status: "ok"; place: Place }
-  | { status: "ambiguous"; options: string[] }
-  | { status: "not_found" };
-
 /**
  * Tra MỘT địa điểm theo tên riêng (vd "Chùa Côn Sơn") quanh khu vực `location`.
- * `not_found` nếu Google không có nơi nào trùng tên trong bán kính cho phép;
- * `ambiguous` nếu tên khu vực trùng ở nhiều tỉnh (không ghi cache).
+ * Trả null nếu Google không có nơi nào trùng tên trong bán kính cho phép.
  */
-export async function lookupPlace(
+export async function findPlaceByName(
   kind: ExternalPlaceKind,
   name: string,
   location: string,
   hint?: string,
-): Promise<PlaceLookup> {
+): Promise<Place | null> {
   const queryKey = `${SOURCE}:name-v1|${kind}|${norm(location)}|${norm(name)}|${norm(hint ?? "")}`;
 
   const cached = await prisma.externalPlaceSearch.findUnique({ where: { queryKey } });
@@ -270,19 +263,13 @@ export async function lookupPlace(
     const row = cached.placeIds[0]
       ? await prisma.externalPlace.findUnique({ where: { id: cached.placeIds[0] } })
       : null;
-    return row ? { status: "ok", place: toPlace(row) } : { status: "not_found" };
+    return row ? toPlace(row) : null;
   }
 
   const resolved = await resolveArea(location);
-  if (!resolved) return { status: "not_found" };
-  if ("ambiguous" in resolved) return { status: "ambiguous", options: resolved.ambiguous };
+  if (!resolved || "ambiguous" in resolved) return null;
 
   const origin = center(resolved.viewport);
-  // Tỉnh rộng: bán kính = nửa đường chéo khung khu vực + biên, tối thiểu 50km
-  const radiusKm = Math.max(
-    NAME_LOOKUP_MIN_RADIUS_KM,
-    distanceKm(resolved.viewport.low, resolved.viewport.high) / 2 + NAME_LOOKUP_MARGIN_KM,
-  );
   const results = await searchPlacesText({
     textQuery: [name, hint, resolved.label].filter(Boolean).join(", "),
     pageSize: 5,
@@ -293,7 +280,7 @@ export async function lookupPlace(
       p.location &&
       p.businessStatus !== "CLOSED_PERMANENTLY" &&
       nameMatches(name, p.displayName.text) &&
-      distanceKm(origin, p.location) <= radiusKm,
+      distanceKm(origin, p.location) <= NAME_LOOKUP_RADIUS_KM,
   );
   const row = match ? await saveGooglePlace(kind, match) : null;
 
@@ -304,18 +291,7 @@ export async function lookupPlace(
     create: { queryKey, placeIds, expiresAt },
     update: { placeIds, expiresAt },
   });
-  return row ? { status: "ok", place: toPlace(row) } : { status: "not_found" };
-}
-
-/** Như `lookupPlace` nhưng chỉ trả địa điểm hoặc null (không phân biệt trùng tên/không thấy). */
-export async function findPlaceByName(
-  kind: ExternalPlaceKind,
-  name: string,
-  location: string,
-  hint?: string,
-): Promise<Place | null> {
-  const r = await lookupPlace(kind, name, location, hint);
-  return r.status === "ok" ? r.place : null;
+  return row ? toPlace(row) : null;
 }
 
 /** Tìm địa điểm theo nhu cầu trong đúng khu vực, cache kết quả 30 ngày. */
