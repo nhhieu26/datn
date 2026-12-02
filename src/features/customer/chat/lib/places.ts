@@ -246,16 +246,22 @@ const center = (v: Viewport): LatLng => ({
   longitude: (v.low.longitude + v.high.longitude) / 2,
 });
 
+export type PlaceLookup =
+  | { status: "ok"; place: Place }
+  | { status: "ambiguous"; options: string[] }
+  | { status: "not_found" };
+
 /**
  * Tra MỘT địa điểm theo tên riêng (vd "Chùa Côn Sơn") quanh khu vực `location`.
- * Trả null nếu Google không có nơi nào trùng tên trong bán kính cho phép.
+ * `not_found` nếu Google không có nơi nào trùng tên trong bán kính cho phép;
+ * `ambiguous` nếu tên khu vực trùng ở nhiều tỉnh (không ghi cache).
  */
-export async function findPlaceByName(
+export async function lookupPlace(
   kind: ExternalPlaceKind,
   name: string,
   location: string,
   hint?: string,
-): Promise<Place | null> {
+): Promise<PlaceLookup> {
   const queryKey = `${SOURCE}:name-v1|${kind}|${norm(location)}|${norm(name)}|${norm(hint ?? "")}`;
 
   const cached = await prisma.externalPlaceSearch.findUnique({ where: { queryKey } });
@@ -263,11 +269,12 @@ export async function findPlaceByName(
     const row = cached.placeIds[0]
       ? await prisma.externalPlace.findUnique({ where: { id: cached.placeIds[0] } })
       : null;
-    return row ? toPlace(row) : null;
+    return row ? { status: "ok", place: toPlace(row) } : { status: "not_found" };
   }
 
   const resolved = await resolveArea(location);
-  if (!resolved || "ambiguous" in resolved) return null;
+  if (!resolved) return { status: "not_found" };
+  if ("ambiguous" in resolved) return { status: "ambiguous", options: resolved.ambiguous };
 
   const origin = center(resolved.viewport);
   const results = await searchPlacesText({
@@ -291,7 +298,18 @@ export async function findPlaceByName(
     create: { queryKey, placeIds, expiresAt },
     update: { placeIds, expiresAt },
   });
-  return row ? toPlace(row) : null;
+  return row ? { status: "ok", place: toPlace(row) } : { status: "not_found" };
+}
+
+/** Như `lookupPlace` nhưng chỉ trả địa điểm hoặc null (không phân biệt trùng tên/không thấy). */
+export async function findPlaceByName(
+  kind: ExternalPlaceKind,
+  name: string,
+  location: string,
+  hint?: string,
+): Promise<Place | null> {
+  const r = await lookupPlace(kind, name, location, hint);
+  return r.status === "ok" ? r.place : null;
 }
 
 /** Tìm địa điểm theo nhu cầu trong đúng khu vực, cache kết quả 30 ngày. */
