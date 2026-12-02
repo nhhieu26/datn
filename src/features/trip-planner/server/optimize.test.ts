@@ -79,10 +79,17 @@ describe("optimizeInputSchema", () => {
   const stop = { place: tp("a"), slot: "visit" as const };
   test("từ chối 8 ngày và 41 stop", () => {
     const base = { mode: "schedule" as const, title: "T" };
-    expect(optimizeInputSchema.safeParse({ ...base, days: Array.from({ length: 8 }, () => ({ stops: [stop] })) }).success).toBe(false);
-    expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: Array(41).fill(stop) }] }).success).toBe(false);
+    expect(optimizeInputSchema.safeParse({ ...base, days: Array.from({ length: 8 }, (_, i) => ({ stops: [{ ...stop, place: tp(`p${i}`) }] })) }).success).toBe(false);
+    expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: Array.from({ length: 41 }, (_, i) => ({ ...stop, place: tp(`q${i}`) })) }] }).success).toBe(false);
     expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop] }] }).success).toBe(true);
     expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop] }], add: "x" }).success).toBe(false);
+  });
+  test("từ chối id trùng giữa các điểm không phải hotel, cho phép hotel lặp qua các đêm", () => {
+    const base = { mode: "schedule" as const, title: "T" };
+    const hotel = { place: tp("h"), slot: "hotel" as const };
+    expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop, stop] }] }).success).toBe(false);
+    expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop] }, { stops: [{ ...stop, slot: "lunch" as const }] }] }).success).toBe(false);
+    expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop, hotel] }, { stops: [{ ...stop, place: tp("b") }, hotel] }] }).success).toBe(true);
   });
 });
 
@@ -132,5 +139,39 @@ describe("optimizeTrip (bổ sung)", () => {
     const days = [day(v("a"), v("b"), { place: tp("far", 10.5, 106), slot: "lunch" })];
     const r = await ok(optimizeTrip({ mode: "schedule", title: "T", days }, mkDeps()));
     expect(r.warnings.some((w) => w.includes("far"))).toBe(true);
+  });
+});
+
+describe("optimizeTrip (số lần gọi Routes)", () => {
+  const counted = (places: GPlace[] = []) => {
+    const deps = mkDeps(places);
+    let calls = 0;
+    const inner = deps.computeDurationMatrix;
+    deps.computeDurationMatrix = async (...a) => {
+      calls++;
+      return inner(...a);
+    };
+    return { deps, calls: () => calls };
+  };
+  const full = [
+    day(v("a"), v("b"), { place: tp("l1"), slot: "lunch" }, { place: tp("h1"), slot: "hotel" }),
+    day(v("c"), { place: tp("d2"), slot: "dinner" }),
+  ];
+  test.each([
+    ["optimize", undefined],
+    ["optimize", "n1"],
+    ["optimize", "r1"],
+    ["schedule", undefined],
+  ] as const)("%s add=%s gọi ma trận đúng một lần", async (mode, add) => {
+    const { deps, calls } = counted([gp("n1", ["tourist_attraction"]), gp("r1", ["restaurant"])]);
+    await ok(optimizeTrip({ mode, title: "T", days: full, add }, deps));
+    expect(calls()).toBe(1);
+  });
+  test("quá 25 điểm: không gọi ma trận, có cảnh báo ước lượng", async () => {
+    const { deps, calls } = counted();
+    const many = [day(...Array.from({ length: 13 }, (_, i) => v(`x${i}`))), day(...Array.from({ length: 13 }, (_, i) => v(`y${i}`)))];
+    const r = await ok(optimizeTrip({ mode: "schedule", title: "T", days: many }, deps));
+    expect(calls()).toBe(0);
+    expect(r.warnings.some((w) => w.includes("ước lượng"))).toBe(true);
   });
 });

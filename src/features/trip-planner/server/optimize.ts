@@ -42,11 +42,19 @@ export const optimizeInputSchema = z
     add: z.string().min(1).max(200).optional(),
   })
   .refine((v) => v.days.reduce((n, d) => n + d.stops.length, 0) <= MAX_STOPS, { message: "Quá nhiều điểm dừng" })
+  .refine(
+    (v) => {
+      // Khách sạn có thể lặp qua nhiều đêm; các điểm khác không được trùng id
+      const ids = v.days.flatMap((d) => d.stops.filter((s) => s.slot !== "hotel").map((s) => s.place.id));
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Địa điểm bị trùng" },
+  )
   .refine((v) => !v.add || v.mode === "optimize", { message: "Chỉ thêm địa điểm khi tối ưu" }) as z.ZodType<OptimizeInput>;
 
-/** Hàm thời gian từ ma trận Routes của `pts` (giây → phút); cặp thiếu/không tới được thì ước lượng. */
+/** Hàm thời gian từ ma trận Routes của các điểm khác nhau trong `pts` (giây → phút); cặp thiếu/không tới được thì ước lượng. */
 async function matrixDuration(pts: TripPlace[], deps: OptimizeDeps): Promise<Duration> {
-  const uniq = [...new Map(pts.map((p) => [p.id, p])).values()].slice(0, MAX_MATRIX_POINTS);
+  const uniq = [...new Map(pts.map((p) => [p.id, p])).values()];
   const m = await deps.computeDurationMatrix(uniq.map((p) => ({ lat: p.lat, lng: p.lng })), "car");
   const at = new Map(uniq.map((p, i) => [p.id, i]));
   return (a, b) => {
@@ -56,6 +64,9 @@ async function matrixDuration(pts: TripPlace[], deps: OptimizeDeps): Promise<Dur
     return Number.isFinite(s) ? s / 60 : estimateMinutes(a, b);
   };
 }
+
+const placesOfParts = (ps: DayParts[]) =>
+  ps.flatMap((d) => [...d.sights.map((s) => s.place), d.lunch, d.dinner, d.hotel].filter((p): p is TripPlace => p != null));
 
 export async function optimizeTrip(
   input: OptimizeInput,
@@ -68,38 +79,33 @@ export async function optimizeTrip(
   let parts = toParts(input.days);
   let pinned: string | undefined;
 
-  // Duration cho cả chuyến (chỉ điểm tham quan/phụ); dùng để thêm điểm và chia lại ngày
-  const sightsOf = (ps: DayParts[]) => ps.flatMap((d) => d.sights.map((s) => s.place));
-  const globalDuration = async (ps: DayParts[]): Promise<Duration> => {
-    const sights = sightsOf(ps);
-    if (sights.length > MAX_MATRIX_POINTS) {
-      warn("Quá nhiều điểm để tính thời gian di chuyển thực tế, dùng ước lượng theo khoảng cách.");
-      return estimateMinutes;
-    }
+  const added = input.add ? await deps.placeDetails(input.add).catch(() => null) : null;
+  if (input.add && !added?.location) return { status: "error", message: "Không lấy được thông tin địa điểm." };
+  const newPlace = added ? toTripPlace(added) : null;
+
+  // Một ma trận Routes duy nhất cho cả request (mọi điểm của chuyến + điểm thêm), dùng lại cho chia ngày, xếp giờ từng ngày và thêm điểm
+  const matrixPts = [...new Map([...placesOfParts(parts), ...(newPlace ? [newPlace] : [])].map((p) => [p.id, p])).values()];
+  let duration: Duration = estimateMinutes;
+  if (matrixPts.length > MAX_MATRIX_POINTS) {
+    warn("Quá nhiều điểm để tính thời gian di chuyển thực tế, dùng ước lượng theo khoảng cách.");
+  } else if (matrixPts.length > 0) {
     try {
-      return await matrixDuration(sights, deps);
+      duration = await matrixDuration(matrixPts, deps);
     } catch (e) {
       console.error("optimizeTrip matrix:", e);
       warn(ESTIMATE_WARNING);
-      return estimateMinutes;
     }
-  };
+  }
 
-  if (input.add) {
-    const g = await deps.placeDetails(input.add).catch(() => null);
-    if (!g?.location) return { status: "error", message: "Không lấy được thông tin địa điểm." };
-    const place = toTripPlace(g);
-    const kind = classify(g);
-    // Gán quán/khách sạn mới theo khoảng cách: cần ma trận gồm cả điểm mới
-    const probe = await globalDuration([{ ...parts[0], sights: [...parts[0].sights, { place, extra: false, locked: false }] }, ...parts.slice(1)]);
-    const added = addPlace(parts, place, kind, probe);
-    if (added.error) return { status: "error", message: added.error };
-    parts = added.parts;
-    pinned = added.pinned;
+  if (added && newPlace) {
+    const kind = classify(added);
+    const result = addPlace(parts, newPlace, kind, duration);
+    if (result.error) return { status: "error", message: result.error };
+    parts = result.parts;
+    pinned = result.pinned;
   }
 
   if (input.mode === "optimize") {
-    const duration = await globalDuration(parts);
     const r = redistribute(parts, duration, pinned);
     parts = r.parts;
     warnings.push(...r.warnings.filter((w) => !warnings.includes(w)));
@@ -111,16 +117,6 @@ export async function optimizeTrip(
     const prevHotel = parts[d - 1]?.hotel ?? null;
     const isLastDay = d === parts.length - 1;
     const sights = part.sights.map((s) => s.place);
-    const fixed = [part.lunch, part.dinner, part.hotel, prevHotel].filter((p): p is TripPlace => p != null);
-    let duration: Duration = estimateMinutes;
-    if (sights.length + fixed.length > 0) {
-      try {
-        duration = await matrixDuration([...fixed, ...sights], deps);
-      } catch (e) {
-        console.error("optimizeTrip matrix ngày:", e);
-        warn(ESTIMATE_WARNING);
-      }
-    }
     const extra = new Set(part.sights.filter((s) => s.extra).map((s) => s.place.id));
     const scheduled = scheduleDay({
       dayIndex: d,
