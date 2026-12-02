@@ -18,8 +18,9 @@ AI thử lại vô hạn (75 lần findPlace, 188k token).
 - **Xóa toàn bộ** `src/features/trip-planner/**` và `src/app/api/trip-chat/route.ts`, viết mới. Không import gì từ
   `src/features/customer/chat/lib/places.ts`; trả `places.ts` về đúng bản trước nhánh (commit `0d9183e`).
 - **Không dùng DB.** `placeId` = Google place id. `arrangeTrip` lấy chi tiết bằng Place Details.
-- **findPlace** = 1 lần Text Search `"{tên}, {nơi đến}"` (regionCode VN, languageCode vi, 5 kết quả), lấy kết quả đầu
-  có tên khớp (≥ 50% từ) và chưa đóng cửa vĩnh viễn. Không xác định khu vực, không cache.
+- **findPlace** = 1 lần Google Maps Text Search `"{tên}, {nơi đến}"` (regionCode VN, languageCode vi, tối đa 8 kết quả),
+  trả **cả danh sách ứng viên** (placeId, tên, địa chỉ, loại, rating, số review) cho AI. **AI tự chọn** ứng viên đúng
+  (hoặc không chọn cái nào). Code không so tên, không chọn hộ. Không xác định khu vực, không cache.
 - **Lọc lạc chỗ:** trong `arrangeTrip`, điểm cách trung vị tọa độ các điểm tham quan > 150 km → bỏ, cảnh báo.
 - **Quán ăn / chỗ ở do code tự lấp:** ưu tiên quán/chỗ ở AI đưa (từ web) nếu đủ gần; thiếu thì Places Nearby
   Search quanh vị trí đứng trước bữa / quán ăn tối (lọc rating ≥ 4.0, đủ review, xếp theo rating × log(review)).
