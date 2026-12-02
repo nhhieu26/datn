@@ -221,7 +221,8 @@ async function fetchArea(location: string): Promise<AreaResult> {
 
 // Tra theo tên riêng: nơi nổi tiếng của một địa danh thường ở huyện lân cận (vd chùa Côn Sơn cách
 // TP Hải Dương ~30km), nên không khóa trong khung khu vực mà chỉ giới hạn bán kính.
-const NAME_LOOKUP_RADIUS_KM = 50;
+const NAME_LOOKUP_MIN_RADIUS_KM = 50;
+const NAME_LOOKUP_MARGIN_KM = 20;
 const MIN_NAME_OVERLAP = 0.5;
 
 const tokens = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -277,6 +278,11 @@ export async function lookupPlace(
   if ("ambiguous" in resolved) return { status: "ambiguous", options: resolved.ambiguous };
 
   const origin = center(resolved.viewport);
+  // Tỉnh rộng: bán kính = nửa đường chéo khung khu vực + biên, tối thiểu 50km
+  const radiusKm = Math.max(
+    NAME_LOOKUP_MIN_RADIUS_KM,
+    distanceKm(resolved.viewport.low, resolved.viewport.high) / 2 + NAME_LOOKUP_MARGIN_KM,
+  );
   const results = await searchPlacesText({
     textQuery: [name, hint, resolved.label].filter(Boolean).join(", "),
     pageSize: 5,
@@ -287,7 +293,7 @@ export async function lookupPlace(
       p.location &&
       p.businessStatus !== "CLOSED_PERMANENTLY" &&
       nameMatches(name, p.displayName.text) &&
-      distanceKm(origin, p.location) <= NAME_LOOKUP_RADIUS_KM,
+      distanceKm(origin, p.location) <= radiusKm,
   );
   const row = match ? await saveGooglePlace(kind, match) : null;
 

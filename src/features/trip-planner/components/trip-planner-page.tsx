@@ -102,7 +102,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const isBusy = status === "submitted" || status === "streaming";
   const lastMessage = messages.at(-1);
 
-  // Lộ trình AI vừa dựng (chưa áp dụng) ưu tiên hơn bản đang lưu; bản lưu có thể đã được sửa tay
+  // Lộ trình AI vừa dựng (chưa áp dụng) ưu tiên hơn bản đang lưu
   const latest = useMemo(() => latestItinerary(messages), [messages]);
   const fresh = latest && latest.toolCallId !== trip.appliedToolCallId;
   const itinerary = fresh ? latest.itinerary : trip.itinerary;

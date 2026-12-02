@@ -29,7 +29,9 @@ export async function buildTrip(input: { title: string; days: number; placeIds: 
 
   const points = places.map((p) => ({ lat: p.lat, lng: p.lng }));
   let matrix = estimateMatrix(points);
-  if (places.length <= MAX_MATRIX_PLACES) {
+  if (places.length > MAX_MATRIX_PLACES) {
+    warnings.push("Chưa lấy được thời gian di chuyển thực tế, đang ước lượng theo khoảng cách.");
+  } else {
     try {
       matrix = await computeDurationMatrix(points, "car");
     } catch (error) {

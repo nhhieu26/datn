@@ -1,7 +1,13 @@
 // Xếp lộ trình tất định: chia điểm tham quan theo ngày, chèn bữa trưa/tối và chỗ ở. Thuần, không gọi mạng/DB.
 import type { Place } from "@/features/customer/chat/lib/places";
 import type { DurationMatrix, Point } from "@/lib/google-routes";
-import { bestOrder, fromMinutes, type Slot, type Stop } from "./itinerary";
+import {
+  bestOrder,
+  fromMinutes,
+  toMinutes,
+  type Slot,
+  type Stop,
+} from "./itinerary";
 
 export type ArrangedDay = { start: string; end: string; stops: Stop[] };
 
@@ -9,7 +15,9 @@ const DAY_START = 480;
 const VISIT_MIN = 90;
 const MEAL_MIN = 60;
 const LUNCH_TARGET = 690;
+const LUNCH_EARLIEST = 660;
 const DINNER_EARLIEST = 1080;
+const MEAL_MAX_TRAVEL_MIN = 90;
 const MAX_VISITS_PER_DAY = 4;
 const MAX_DAY_MIN = 720;
 const UNREACHABLE_MIN = 24 * 60;
@@ -97,12 +105,16 @@ export function arrangeDays(
     if (prevHotel != null) push(prevHotel, "hotel", DAY_START, 0);
 
     const meal = (slot: "lunch" | "dinner", name: string, earliest = 0) => {
-      const r = nearest(
-        restaurants.filter((i) => !usedRestaurants.has(i)),
-        pos,
-      );
+      const pool = restaurants.filter((i) => !usedRestaurants.has(i));
+      const r = nearest(pool, pos);
       if (r == null) {
         warnings.push(`${label}: thiếu quán cho bữa ${name}.`);
+        return;
+      }
+      if (travel(pos, r) > MEAL_MAX_TRAVEL_MIN) {
+        warnings.push(
+          `${label}: không có quán trong bán kính ${MEAL_MAX_TRAVEL_MIN} phút cho bữa ${name}.`,
+        );
         return;
       }
       usedRestaurants.add(r);
@@ -115,7 +127,7 @@ export function arrangeDays(
     let lunched = false;
     const lunch = () => {
       lunched = true;
-      meal("lunch", "trưa");
+      meal("lunch", "trưa", LUNCH_EARLIEST);
     };
 
     for (const v of segments[d]) {
@@ -126,6 +138,7 @@ export function arrangeDays(
           Math.abs(cursor + t + VISIT_MIN - LUNCH_TARGET)
       )
         lunch();
+      // pos có thể đã đổi sau khi chèn bữa trưa ở trên, nên tính lại quãng đường
       cursor += travel(pos, v);
       push(v, "visit", cursor, VISIT_MIN);
       cursor += VISIT_MIN;
@@ -148,8 +161,7 @@ export function arrangeDays(
     const end = stops.length
       ? stops[stops.length - 1].time
       : fromMinutes(DAY_START);
-    const endMin = Math.max(cursor, DAY_START);
-    if (endMin - DAY_START > MAX_DAY_MIN) {
+    if (toMinutes(end) - DAY_START > MAX_DAY_MIN) {
       warnings.push(
         `${label}: lịch kéo dài hơn ${MAX_DAY_MIN / 60} tiếng (${fromMinutes(DAY_START)}–${end}).`,
       );

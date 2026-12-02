@@ -21,6 +21,8 @@ function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web";
 
 /** Dòng trạng thái ngắn cho mỗi lần gọi tool (đang tìm, đã định vị, đã cập nhật lộ trình...). */
 function ToolStatus({ part }: { part: Part }) {
+  if ("state" in part && part.state === "output-error") return null;
+
   if (part.type === "tool-searchWeb") {
     const query = part.input?.query ?? "";
     if (part.state !== "output-available") return <Status icon="web">{`Đang tìm trên web: "${query}"...`}</Status>;
@@ -29,13 +31,6 @@ function ToolStatus({ part }: { part: Part }) {
     return (
       <Status icon="web">{`Tìm thấy ${out.results.length} kết quả cho "${query}"`}</Status>
     );
-  }
-
-  if (part.type === "tool-findPlace") {
-    const name = part.input?.name ?? "";
-    if (part.state !== "output-available") return <Status icon="loading">Đang định vị {name}...</Status>;
-    if (part.output.status !== "ok") return null;
-    return <Status icon="done">Đã định vị {name}</Status>;
   }
 
   if (part.type === "tool-arrangeTrip") {
@@ -61,8 +56,20 @@ function ToolStatus({ part }: { part: Part }) {
   return null;
 }
 
+/** MỘT dòng trạng thái cho tất cả lần findPlace trong tin nhắn. */
+function FindPlaceStatus({ parts }: { parts: Part[] }) {
+  const calls = parts.filter((p) => p.type === "tool-findPlace" && p.state !== "output-error");
+  if (calls.length === 0) return null;
+  const finished = calls.filter((p) => p.state === "output-available");
+  if (finished.length < calls.length)
+    return <Status icon="loading">{`Đang định vị địa điểm... (${finished.length}/${calls.length})`}</Status>;
+  const ok = finished.filter((p) => p.type === "tool-findPlace" && p.state === "output-available" && p.output.status === "ok").length;
+  return <Status icon="done">{`Đã định vị ${ok} địa điểm`}</Status>;
+}
+
 export function TripMessage({ message }: { message: TripChatMessage }) {
   const isUser = message.role === "user";
+  const firstFindPlace = message.parts.findIndex((p) => p.type === "tool-findPlace");
 
   return (
     <Message align={isUser ? "end" : "start"}>
@@ -84,6 +91,8 @@ export function TripMessage({ message }: { message: TripChatMessage }) {
                   </Markdown>
                 );
               }
+              if (part.type === "tool-findPlace")
+                return i === firstFindPlace ? <FindPlaceStatus key={i} parts={message.parts} /> : null;
               return <ToolStatus key={i} part={part} />;
             })}
           </BubbleContent>

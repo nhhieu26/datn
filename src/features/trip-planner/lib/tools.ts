@@ -68,7 +68,7 @@ export function createTripTools() {
         placeIds: z
           .array(z.string())
           .min(1)
-          .max(40)
+          .max(50)
           .describe("placeId từ findPlace, theo thứ tự ưu tiên, nơi được nhắc nhiều nhất trước."),
       }),
       execute: async (input) => {

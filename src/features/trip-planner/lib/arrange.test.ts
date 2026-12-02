@@ -102,12 +102,56 @@ describe("arrangeDays", () => {
     expect(days.length).toBe(3);
     expect(warnings.some((w) => w.includes("ít điểm"))).toBe(true);
     expect(days[2].stops.some((x) => x.slot === "lunch")).toBe(true);
+    for (const d of days)
+      for (const x of d.stops.filter((y) => y.slot === "lunch"))
+        expect(toMinutes(x.time)).toBeGreaterThanOrEqual(660);
   });
 
   test("khong co diem tham quan", () => {
     const { days } = run(rest(2), 1);
     expect(days[0].stops.some((x) => x.slot === "lunch")).toBe(true);
     expect(days[0].stops.some((x) => x.slot === "dinner")).toBe(true);
+    for (const x of days[0].stops.filter((y) => y.slot === "lunch"))
+      expect(toMinutes(x.time)).toBeGreaterThanOrEqual(660);
+  });
+
+  test("quan xa hon 90 phut bi bo qua kem canh bao", () => {
+    const places = [...dest(1), ...rest(1)];
+    const m = [
+      [0, 7200],
+      [7200, 0],
+    ];
+    const { days, warnings } = arrangeDays(places, 1, m);
+    expect(
+      days[0].stops.some((x) => x.slot === "lunch" || x.slot === "dinner"),
+    ).toBe(false);
+    expect(
+      warnings.some((w) =>
+        w.includes("Ngày 1: không có quán trong bán kính 90 phút cho bữa trưa"),
+      ),
+    ).toBe(true);
+    expect(
+      warnings.some((w) =>
+        w.includes("Ngày 1: không có quán trong bán kính 90 phút cho bữa tối"),
+      ),
+    ).toBe(true);
+  });
+
+  test("canh bao 12 tieng dua tren gio den diem cuoi", () => {
+    const places = [...dest(4), ...rest(2)];
+    const uniform = (minutes: number) =>
+      places.map((_, i) => places.map((_, j) => (i === j ? 0 : minutes * 60)));
+
+    const long = arrangeDays(places, 1, uniform(65));
+    const last = long.days[0].stops.at(-1)!;
+    expect(toMinutes(last.time)).toBeGreaterThan(1200);
+    const w = long.warnings.find((x) => x.includes("kéo dài"));
+    expect(w).toBeDefined();
+    expect(w).toContain(`08:00–${last.time}`);
+
+    const short = arrangeDays(places, 1, uniform(50));
+    expect(short.days[0].stops.at(-1)!.time).toBe("19:10");
+    expect(short.warnings.some((x) => x.includes("kéo dài"))).toBe(false);
   });
 
   test("ma tran co Infinity", () => {

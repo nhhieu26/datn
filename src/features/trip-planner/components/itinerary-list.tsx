@@ -87,7 +87,7 @@ export function ItineraryList({
             {formatDuration(sum.durationMin)}
           </span>
           <span>{day.stops.length} điểm dừng</span>
-          {busy && <span className="text-new-teal-cta">Đang tính lại quãng đường...</span>}
+          {busy && <span className="text-new-teal-cta">Đang tạo lộ trình mới...</span>}
           {mapsUrls.length > 0 && (
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               {mapsUrls.map((url, i) => (

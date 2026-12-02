@@ -1,4 +1,4 @@
-// Logic thuần của lộ trình (dùng được cả client lẫn server): kiểu dữ liệu, quy tắc bữa ăn, tối ưu thứ tự.
+// Logic thuần của lộ trình (dùng được cả client lẫn server): kiểu dữ liệu, tiện ích giờ, sắp thứ tự điểm tham quan.
 import type { Place } from "@/features/customer/chat/lib/places";
 import type { RouteLeg, TravelMode } from "@/lib/google-routes";
 

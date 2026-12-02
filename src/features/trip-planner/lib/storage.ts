@@ -7,7 +7,7 @@ export type Trip = {
   title: string;
   itinerary: Itinerary | null;
   messages: TripChatMessage[];
-  /** toolCallId của lần arrangeTrip đã áp dụng, để không ghi đè các chỉnh sửa tay sau đó. */
+  /** toolCallId của lần arrangeTrip đã áp dụng vào `itinerary`. */
   appliedToolCallId?: string;
   warnings?: string[];
   createdAt: number;
