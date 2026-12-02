@@ -36,6 +36,9 @@ export type PlaceCandidate = {
   types: string[];
   rating: number | null;
   reviews: number | null;
+  /** Chỉ có ở ứng viên quán/chỗ ở của slot: khoảng cách chim bay (km, 1 chữ số thập phân) và phút lái xe ước lượng từ anchor. */
+  distanceKm?: number;
+  minutes?: number;
 };
 
 export type FindPlaceResult =

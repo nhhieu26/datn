@@ -23,18 +23,38 @@ const mins = (t: string) => {
 const base = { dayIndex: 0, isLastDay: true, lunch: null, dinner: null, hotel: null, startFrom: null, duration: flat };
 
 describe("planDays", () => {
-  test("tối đa 4 điểm mỗi ngày, bỏ cuối danh sách và cảnh báo", () => {
-    const r = planDays(sights(6), 1, flat);
+  test("tối đa 5 điểm mỗi ngày, bỏ cuối danh sách và cảnh báo", () => {
+    const r = planDays(sights(7), 1, flat);
+    expect(r.days[0].length).toBe(5);
+    expect(r.dropped.map((p) => p.id)).toEqual(["s6", "s7"]);
+    expect(r.warnings).toContain("Chỉ xếp tối đa 5 điểm mỗi ngày, bỏ bớt: s6, s7.");
+  });
+
+  test("điểm thứ 5 kết thúc sau 17:30 thì không xếp, để vào dropped", () => {
+    // 60 phút giữa các điểm: điểm 5 kết thúc sau 17:30
+    const r = planDays(sights(6), 1, () => 60);
     expect(r.days[0].length).toBe(4);
     expect(r.dropped.map((p) => p.id)).toEqual(["s5", "s6"]);
-    expect(r.warnings).toContain("Chỉ xếp tối đa 4 điểm mỗi ngày, bỏ bớt: s5, s6.");
+    expect(r.warnings).toContain("Chỉ xếp tối đa 5 điểm mỗi ngày, bỏ bớt: s5, s6.");
+  });
+
+  test("ngày kết thúc sớm (< 16:00) được lấp bằng điểm dư gần điểm cuối nhất", () => {
+    // s5 ở xa (200 phút) nên bị loại khỏi vị trí thứ 5; ngày chỉ còn 4 điểm kết thúc sớm → lấp bằng s6 (gần s4)
+    const far = (a: TripPlace, b: TripPlace) => (a.id === "s5" || b.id === "s5" ? 200 : a.id === "s7" || b.id === "s7" ? 50 : 10);
+    const r = planDays(sights(7), 1, far);
+    const ids = r.days[0].map((p) => p.id);
+    expect(ids).toHaveLength(5);
+    expect(ids).toContain("s6");
+    expect(ids).not.toContain("s5");
+    expect(ids).not.toContain("s7");
+    expect(r.dropped.map((p) => p.id).sort()).toEqual(["s5", "s7"]);
   });
 
   test("bắt đầu từ điểm ưu tiên cao nhất, mỗi điểm đúng một lần", () => {
     const r = planDays(sights(7), 2, flat);
     expect(r.days[0][0].id).toBe("s1");
     expect(r.days.flat().map((p) => p.id).sort()).toEqual(sights(7).map((p) => p.id).sort());
-    expect(r.days.every((d) => d.length <= 4)).toBe(true);
+    expect(r.days.every((d) => d.length <= 5)).toBe(true);
   });
 
   test("ít điểm hơn số ngày: ngày trống vẫn tồn tại, có cảnh báo", () => {

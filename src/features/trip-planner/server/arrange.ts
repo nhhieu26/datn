@@ -10,7 +10,9 @@ const MEAL_MIN = 60;
 const LUNCH_TARGET = 690;
 const LUNCH_EARLIEST = 660;
 const DINNER_EARLIEST = 1080;
-const MAX_VISITS_PER_DAY = 4;
+const MAX_VISITS_PER_DAY = 5;
+const LAST_VISIT_END_MAX = 1050; // 17:30: điểm tham quan thứ 5 chỉ xếp nếu kết thúc không muộn hơn
+const EARLY_END = 960; // 16:00: ngày kết thúc sớm hơn thì lấp thêm điểm
 const MAX_DAY_MIN = 720;
 const UNREACHABLE_MIN = 24 * 60;
 
@@ -52,15 +54,43 @@ export function planDays(
 ): { days: TripPlace[][]; dropped: TripPlace[]; warnings: string[] } {
   const warnings: string[] = [];
   const cap = MAX_VISITS_PER_DAY * days;
-  const dropped = sights.slice(cap);
   const kept = sights.slice(0, cap);
-  if (dropped.length)
-    warnings.push(`Chỉ xếp tối đa ${MAX_VISITS_PER_DAY} điểm mỗi ngày, bỏ bớt: ${dropped.map((p) => p.name).join(", ")}.`);
+  let dropped = sights.slice(cap);
   if (kept.length < days) warnings.push(`Có ít điểm tham quan (${kept.length}) hơn số ngày (${days}).`);
 
   const travel = (a: TripPlace | null, b: TripPlace) => travelMin(duration, a, b);
   const order = orderStops(kept, travel);
-  return { days: splitDays(order, days, travel), dropped, warnings };
+  const plan = splitDays(order, days, travel);
+
+  // Điểm thứ 5 chỉ được xếp nếu kết thúc ≤ 17:30
+  for (const day of plan)
+    if (day.length >= MAX_VISITS_PER_DAY && visitsEnd(day, travel) > LAST_VISIT_END_MAX) dropped.push(day.pop()!);
+
+  // Ngày kết thúc sớm: thêm điểm bị bỏ gần điểm cuối nhất nếu vẫn kết thúc ≤ 17:30; lặp đến khi không thêm được
+  for (let added = true; added; ) {
+    added = false;
+    for (const day of plan) {
+      if (!dropped.length || !day.length || day.length >= MAX_VISITS_PER_DAY || visitsEnd(day, travel) >= EARLY_END) continue;
+      const last = day.at(-1)!;
+      const cand = dropped.reduce((best, p) => (travel(last, p) < travel(last, best) ? p : best));
+      if (visitsEnd([...day, cand], travel) > LAST_VISIT_END_MAX) continue;
+      day.push(cand);
+      dropped = dropped.filter((p) => p !== cand);
+      added = true;
+    }
+  }
+
+  dropped = sights.filter((p) => dropped.includes(p));
+  if (dropped.length)
+    warnings.push(`Chỉ xếp tối đa ${MAX_VISITS_PER_DAY} điểm mỗi ngày, bỏ bớt: ${dropped.map((p) => p.name).join(", ")}.`);
+  return { days: plan, dropped, warnings };
+}
+
+/** Giờ (phút) điểm tham quan cuối ngày kết thúc, tính cả bữa trưa. */
+function visitsEnd(day: TripPlace[], travel: (a: TripPlace | null, b: TripPlace) => number): number {
+  let t = DAY_START + (day.length ? MEAL_MIN : 0);
+  day.forEach((p, i) => (t += travel(i > 0 ? day[i - 1] : null, p) + VISIT_MIN));
+  return t;
 }
 
 /** Láng giềng gần nhất từ điểm đầu (ưu tiên cao nhất), rồi cải thiện bằng 2-opt (giữ nguyên điểm đầu). */

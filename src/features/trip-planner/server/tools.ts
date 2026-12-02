@@ -1,15 +1,18 @@
 import { type InferUITools, tool, type UIDataTypes, type UIMessage } from "ai";
 import { z } from "zod";
 import { searchTavily } from "@/lib/tavily";
-import type { FindPlaceResult } from "../types";
+import type { FindPlaceResult, PlaceCandidate } from "../types";
 import { buildTrip } from "./build";
 import { createPlaceFinder } from "./find-place";
 
 const typeOf = (types: string[]) => types[0] ?? "";
 const rating = (r: number | null, n: number | null) => (r == null ? "chưa có đánh giá" : `${r} (${n ?? 0})`);
 
-const candidateLines = (cs: { placeId: string; name: string; address: string; rating: number | null; reviews: number | null }[]) =>
-  cs.map((c) => `${c.placeId} | ${c.name} | ${c.address} | ${rating(c.rating, c.reviews)}`);
+const candidateLines = (cs: PlaceCandidate[]) =>
+  cs.map(
+    (c) =>
+      `${c.placeId} | ${c.name} | ${c.address} | ${rating(c.rating, c.reviews)}${c.distanceKm == null ? "" : ` | cách ${c.distanceKm} km`}`,
+  );
 
 export function createTripTools() {
   const findPlaceOnce = createPlaceFinder();
