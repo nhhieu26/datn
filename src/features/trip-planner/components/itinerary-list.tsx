@@ -1,8 +1,9 @@
 "use client";
 
-import { BedDoubleIcon, ExternalLinkIcon, LandmarkIcon, StarIcon, TriangleAlertIcon, UtensilsIcon } from "lucide-react";
+import { BedDoubleIcon, ExternalLinkIcon, LandmarkIcon, NavigationIcon, StarIcon, TriangleAlertIcon, UtensilsIcon } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 import type { Itinerary, Slot, Stop } from "../types";
+import { dayDirectionsUrl } from "../lib/directions";
 import { dayColor, formatKm, formatMinutes, photoUrl, SLOT_LABEL, totalDistanceM } from "../lib/format";
 
 const SLOT_ICON: Record<Slot, typeof LandmarkIcon> = {
@@ -147,15 +148,30 @@ export function ItineraryList({
           </div>
         )}
 
-        {days.map((day, di) =>
-          selectedDay !== null && selectedDay !== di ? null : (
+        {days.map((day, di) => {
+          if (selectedDay !== null && selectedDay !== di) return null;
+          const directionsUrl = dayDirectionsUrl(day);
+          return (
             <section key={di}>
-              <h3 className="mb-2 flex items-center justify-between text-sm font-bold text-new-title">
+              <h3 className="mb-2 flex items-center justify-between gap-2 text-sm font-bold text-new-title">
                 <span>
                   <span className="mr-2 inline-block size-2.5 rounded-full" style={{ background: dayColor(di) }} />
                   Ngày {di + 1}
                 </span>
-                <span className="text-xs font-medium">Tổng {formatKm(totalDistanceM(day.legs))}</span>
+                <span className="flex items-center gap-3 text-xs font-medium">
+                  <span>Tổng {formatKm(totalDistanceM(day.legs))}</span>
+                  {directionsUrl && (
+                    <a
+                      aria-label={`Mở chỉ đường ngày ${di + 1} trên Google Maps`}
+                      className="flex items-center gap-1 font-semibold text-new-teal-cta hover:underline"
+                      href={directionsUrl}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      <NavigationIcon className="size-3.5" /> Mở trên Google Maps
+                    </a>
+                  )}
+                </span>
               </h3>
               {day.stops.length === 0 ? (
                 <p className="rounded bg-white p-3 text-xs">Ngày này chưa có điểm dừng.</p>
@@ -185,8 +201,8 @@ export function ItineraryList({
                 </ol>
               )}
             </section>
-          ),
-        )}
+          );
+        })}
       </div>
     </div>
   );
