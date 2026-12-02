@@ -317,6 +317,13 @@ export function DestinationForm({
         </div>
       ) : null}
 
+      <GooglePlaceAutofill
+        kind="destination"
+        maxPhotos={MAX_PHOTOS - form.photos.length}
+        onPhotos={addGooglePhotos}
+        onPick={applyGooglePlace}
+      />
+
       <div className="rounded-xl border border-card-line bg-card p-4 shadow-2xs md:p-5">
         <PrelineStepper
           currentStep={currentStep}
@@ -328,13 +335,6 @@ export function DestinationForm({
       <div className="space-y-4 sm:space-y-6">
         {currentStep === 1 ? (
           <Card title="Thông tin cơ bản & Địa điểm">
-            <GooglePlaceAutofill
-              kind="destination"
-              maxPhotos={MAX_PHOTOS - form.photos.length}
-              onPhotos={addGooglePhotos}
-              onPick={applyGooglePlace}
-            />
-
             <div>
               <label className={labelClass} htmlFor="name">
                 Tên địa điểm {requiredMark}

@@ -48,7 +48,7 @@ const PinIcon = ({ className = "size-4" }: { className?: string }) => (
 );
 
 /**
- * Nút mở popup bản đồ Google để chọn địa điểm → trả dữ liệu cho form tự điền,
+ * Dòng thông báo ở đầu form, mở popup bản đồ Google để chọn địa điểm → trả dữ liệu cho form tự điền,
  * rồi tải tối đa `maxPhotos` ảnh (qua proxy) và trả về dạng File.
  */
 export function GooglePlaceAutofill({
@@ -57,6 +57,7 @@ export function GooglePlaceAutofill({
   onPhotos,
   maxPhotos = 5,
   status,
+  onPickStart,
 }: {
   kind: PlaceAutofillKind;
   /** Trả về chuỗi cảnh báo (VD: không xác định được tỉnh) để hiển thị, nếu có */
@@ -66,6 +67,8 @@ export function GooglePlaceAutofill({
   maxPhotos?: number;
   /** Dòng trạng thái do form truyền vào (VD: AI đang soạn mô tả) */
   status?: ReactNode;
+  /** Gọi ngay khi người dùng xác nhận một địa điểm, trước khi tải chi tiết (để hủy kết quả cũ) */
+  onPickStart?: () => void;
 }) {
   const pickReqRef = useRef(0);
 
@@ -95,6 +98,7 @@ export function GooglePlaceAutofill({
 
   const selectPlace = async (placeId: string) => {
     const reqId = ++pickReqRef.current;
+    onPickStart?.();
     setDialogOpen(false);
     setFetching(true);
     setPickError(null);
@@ -119,25 +123,73 @@ export function GooglePlaceAutofill({
     }
   };
 
+  const linkButton =
+    "font-medium underline underline-offset-2 hover:no-underline focus:outline-hidden disabled:opacity-60";
+  const attribution = picked
+    ? [...new Set(picked.photos.map((p) => p.attribution).filter(Boolean))].join(", ")
+    : "";
+
   return (
-    <div className="rounded-lg border border-dashed border-primary-line bg-primary-50/40 p-3 md:p-4">
-      <button
-        className="inline-flex items-center gap-x-1.5 rounded-lg border border-dashed border-primary-line bg-layer px-3 py-2 text-sm font-medium text-primary hover:bg-layer-hover focus:outline-hidden disabled:opacity-60"
-        disabled={fetching}
-        onClick={() => setDialogOpen(true)}
-        type="button"
-      >
-        <PinIcon className="size-4" />
-        Tìm trên Google Maps để tự điền
-        {fetching ? (
-          <span className="ms-1 size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        ) : null}
-      </button>
-      <p className="mt-2 text-xs text-muted-foreground-1">
-        Chọn một địa điểm trên bản đồ để tự điền tên, địa chỉ, tỉnh/thành, vị trí
-        {kind === "restaurant" ? ", số điện thoại" : ""}
-        {kind === "destination" ? ", giờ mở cửa" : ""} và ảnh. Bạn vẫn có thể sửa lại.
-      </p>
+    <>
+      {picked ? (
+        <div
+          className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-800"
+          role="status"
+        >
+          <div className="flex items-start gap-x-2">
+            <PinIcon className="mt-0.5 size-4 shrink-0" />
+            <p className="min-w-0 flex-1">
+              <span className="font-medium">Đã điền từ Google Maps: {picked.name}</span>
+              {picked.rating != null ? <span> ★{picked.rating.toFixed(1)}</span> : null}
+              {fetching ? <span> · Đang lấy thông tin…</span> : null}
+              {photoStatus.state === "loading" ? <span> · Đang nhập ảnh…</span> : null}
+              {photoStatus.state === "done" ? (
+                <span>
+                  {" "}
+                  · Đã thêm {photoStatus.count} ảnh
+                  {photoStatus.failed > 0 ? ` (${photoStatus.failed} không tải được)` : ""}
+                </span>
+              ) : null}
+              {status ? <> · {status}</> : null}
+              {warning ? <span className="text-amber-700"> · {warning}</span> : null}
+              {" · "}
+              {picked.googleMapsUrl ? (
+                <>
+                  <a className={linkButton} href={picked.googleMapsUrl} rel="noreferrer" target="_blank">
+                    Xem trên Google Maps
+                  </a>
+                  {" · "}
+                </>
+              ) : null}
+              <button className={linkButton} disabled={fetching} onClick={() => setDialogOpen(true)} type="button">
+                Chọn lại
+              </button>
+              {attribution ? (
+                <span className="block text-xs text-teal-700">Ảnh: {attribution} / Google Maps.</span>
+              ) : null}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-primary-line bg-primary-50 p-3 text-sm text-primary-800">
+          <div className="flex items-start gap-x-2">
+            <PinIcon className="mt-0.5 size-4 shrink-0" />
+            <p className="min-w-0 flex-1">
+              Có sẵn trên Google Maps? Tìm để tự điền nhanh thông tin, ảnh và mô tả.{" "}
+              <button className={linkButton} disabled={fetching} onClick={() => setDialogOpen(true)} type="button">
+                Tìm trên Google Maps
+              </button>
+              {fetching ? (
+                <span className="ms-2 inline-block size-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent align-middle" />
+              ) : null}
+              {pickError ? <span className="text-red-600"> {pickError}</span> : null}
+            </p>
+          </div>
+        </div>
+      )}
+      {picked && pickError ? (
+        <p className="-mt-2 text-xs text-red-600">{pickError}</p>
+      ) : null}
 
       <GooglePlacePickerDialog
         kind={kind}
@@ -145,45 +197,6 @@ export function GooglePlaceAutofill({
         onConfirm={(id) => void selectPlace(id)}
         open={dialogOpen}
       />
-
-      {pickError ? <p className="mt-2 text-xs text-red-600">{pickError}</p> : null}
-
-      {picked ? (
-        <div className="mt-3 space-y-1 rounded-lg border border-layer-line bg-layer px-3 py-2 text-xs text-muted-foreground-1">
-          <p className="text-sm font-medium text-foreground">
-            Đã điền từ Google Maps: {picked.name}
-            {picked.rating != null ? (
-              <span className="ms-1.5 font-normal text-muted-foreground-1">
-                ★ {picked.rating.toFixed(1)}
-                {picked.userRatingCount != null ? ` (${picked.userRatingCount.toLocaleString("vi-VN")})` : ""}
-              </span>
-            ) : null}
-          </p>
-          <p>Kiểm tra lại các trường trước khi lưu.</p>
-          {warning ? <p className="text-amber-600">{warning}</p> : null}
-          {status}
-          {photoStatus.state === "loading" ? <p>Đang nhập ảnh từ Google Maps…</p> : null}
-          {photoStatus.state === "done" ? (
-            <p>
-              Đã thêm {photoStatus.count} ảnh
-              {photoStatus.failed > 0 ? ` (${photoStatus.failed} ảnh không tải được)` : ""}.
-              {picked.photos.some((p) => p.attribution)
-                ? ` Ảnh: ${[...new Set(picked.photos.map((p) => p.attribution).filter(Boolean))].join(", ")} / Google Maps.`
-                : ""}
-            </p>
-          ) : null}
-          {picked.googleMapsUrl ? (
-            <a
-              className="inline-block font-medium text-primary hover:underline"
-              href={picked.googleMapsUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Xem trên Google Maps
-            </a>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+    </>
   );
 }
