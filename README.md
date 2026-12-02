@@ -8,7 +8,7 @@
 
 ### Khách hàng
 - Trang chủ, khám phá (`/explore`) và tìm kiếm tour, khách sạn, nhà hàng, điểm đến theo tỉnh/thành, thẻ (tag), giá — kết hợp tìm kiếm ngữ nghĩa (Pinecone) và lọc trên CSDL.
-- Trang chi tiết dịch vụ có bản đồ (Leaflet), thư viện ảnh, đánh giá.
+- Trang chi tiết dịch vụ có bản đồ (Google Maps), thư viện ảnh, đánh giá.
 - Đặt chỗ: tour (theo lịch khởi hành, số khách), phòng khách sạn (theo ngày), bàn nhà hàng (theo khung giờ, chờ nhà hàng xác nhận).
 - Thanh toán qua **PayPal** (giữ chỗ có thời hạn, quy đổi VND → USD), hủy và hoàn tiền.
 - Quản lý đơn, xem/in hóa đơn, viết đánh giá sau khi sử dụng dịch vụ, bảng điều khiển tài khoản.
@@ -34,7 +34,7 @@ Khách thanh toán → tiền về tài khoản sàn → sau khi dịch vụ ho�
 | Thành phần | Công nghệ |
 |---|---|
 | Framework | Next.js 16 (App Router, Server Actions), React 19, TypeScript |
-| Giao diện | Tailwind CSS 4, shadcn/ui, Base UI, Preline, ApexCharts, Swiper, Leaflet |
+| Giao diện | Tailwind CSS 4, shadcn/ui, Base UI, Preline, ApexCharts, Swiper, Google Maps JavaScript API |
 | CSDL | PostgreSQL + Prisma 7 (`@prisma/adapter-pg`) |
 | Xác thực | Auth.js (NextAuth v5) — Credentials, JWT, phân quyền customer / provider / admin |
 | AI | Vercel AI SDK, Gemini trên Vertex AI, embedding `gemini-embedding-001` |
