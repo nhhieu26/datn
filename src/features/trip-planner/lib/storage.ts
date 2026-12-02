@@ -1,14 +1,13 @@
 // Lưu lộ trình trong localStorage của trình duyệt (không cần đăng nhập).
-import type { Itinerary, TravelMode } from "./itinerary";
+import type { Itinerary } from "./itinerary";
 import type { TripChatMessage } from "./tools";
 
 export type Trip = {
   id: string;
   title: string;
-  mode: TravelMode;
   itinerary: Itinerary | null;
   messages: TripChatMessage[];
-  /** toolCallId của lần setItinerary đã áp dụng, để không ghi đè các chỉnh sửa tay sau đó. */
+  /** toolCallId của lần arrangeTrip đã áp dụng, để không ghi đè các chỉnh sửa tay sau đó. */
   appliedToolCallId?: string;
   warnings?: string[];
   createdAt: number;
@@ -76,7 +75,6 @@ export function createTrip(): Trip {
   const trip: Trip = {
     id: crypto.randomUUID().slice(0, 8),
     title: "Lộ trình mới",
-    mode: "car",
     itinerary: null,
     messages: [],
     createdAt: now,

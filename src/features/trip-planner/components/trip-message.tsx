@@ -9,8 +9,6 @@ import type { TripChatMessage } from "@/features/trip-planner/lib/tools";
 
 type Part = TripChatMessage["parts"][number];
 
-const KIND_LABEL = { hotel: "khách sạn", restaurant: "nhà hàng", destination: "điểm tham quan" } as const;
-
 function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web"; children: React.ReactNode }) {
   const Icon = { loading: LoaderIcon, done: CheckCircle2Icon, warn: TriangleAlertIcon, web: GlobeIcon }[icon];
   return (
@@ -21,37 +19,34 @@ function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web";
   );
 }
 
-/** Dòng trạng thái ngắn cho mỗi lần gọi tool (đang tìm, đã tìm N nơi, đã cập nhật lộ trình...). */
+/** Dòng trạng thái ngắn cho mỗi lần gọi tool (đang tìm, đã định vị, đã cập nhật lộ trình...). */
 function ToolStatus({ part }: { part: Part }) {
-  if (part.type === "tool-searchPlaces" || part.type === "tool-searchWeb") {
-    const kind = part.input?.kind ? KIND_LABEL[part.input.kind] : "địa điểm";
-    const where = part.input?.location ?? "";
-    const web = part.type === "tool-searchWeb";
-    if (part.state !== "output-available") {
-      return <Status icon="loading">{web ? `Đang tìm trên web ${kind} ở ${where}...` : `Đang tìm ${kind} ở ${where}...`}</Status>;
-    }
+  if (part.type === "tool-searchWeb") {
+    const query = part.input?.query ?? "";
+    if (part.state !== "output-available") return <Status icon="web">{`Đang tìm trên web: "${query}"...`}</Status>;
     const out = part.output;
     if (out.status !== "ok") return null;
     return (
-      <Status icon={web ? "web" : "done"}>
-        Tìm thấy {out.places.length} {kind} ở {out.area}
-        {web ? " (từ web)" : ""}
-      </Status>
+      <Status icon="web">{`Tìm thấy ${out.results.length} kết quả cho "${query}"`}</Status>
     );
   }
 
-  if (part.type === "tool-setItinerary") {
+  if (part.type === "tool-findPlace") {
+    const name = part.input?.name ?? "";
+    if (part.state !== "output-available") return <Status icon="loading">Đang định vị {name}...</Status>;
+    if (part.output.status !== "ok") return null;
+    return <Status icon="done">Đã định vị {name}</Status>;
+  }
+
+  if (part.type === "tool-arrangeTrip") {
     if (part.state !== "output-available") return <Status icon="loading">Đang sắp xếp lộ trình và tính quãng đường...</Status>;
     const out = part.output;
-    if (out.status === "ok") {
-      return (
-        <Status icon="done">
-          Đã cập nhật lộ trình <MapPinIcon className="inline size-3 text-new-teal-cta" /> {out.itinerary.title}
-        </Status>
-      );
-    }
-    if (out.status === "invalid") return <Status icon="warn">Lộ trình chưa hợp lý, đang điều chỉnh...</Status>;
-    return null;
+    if (out.status !== "ok") return null;
+    return (
+      <Status icon="done">
+        Đã cập nhật lộ trình <MapPinIcon className="inline size-3 text-new-teal-cta" /> {out.itinerary.title}
+      </Status>
+    );
   }
 
   if (part.type === "tool-askUser" && part.state === "output-available") {

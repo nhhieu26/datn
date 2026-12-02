@@ -19,7 +19,6 @@ import { QuestionPanel } from "@/features/customer/chat/components/question-pane
 import { FadeIn } from "@/features/customer/components/motion";
 import { PageBanner } from "@/features/customer/components/page-banner";
 import { formatKm, totals } from "@/features/trip-planner/lib/format";
-import type { Itinerary, TravelMode } from "@/features/trip-planner/lib/itinerary";
 import { saveTrip, takePendingPrompt, type Trip } from "@/features/trip-planner/lib/storage";
 import type { TripChatMessage } from "@/features/trip-planner/lib/tools";
 import { useTrips } from "@/features/trip-planner/lib/use-trips";
@@ -36,13 +35,13 @@ const SUGGESTIONS = [
 ];
 
 type Part = TripChatMessage["parts"][number];
-type ItineraryPart = Extract<Part, { type: "tool-setItinerary" }>;
+type ItineraryPart = Extract<Part, { type: "tool-arrangeTrip" }>;
 
-/** Lần setItinerary thành công gần nhất trong đoạn chat. */
+/** Lần arrangeTrip thành công gần nhất trong đoạn chat. */
 function latestItinerary(messages: TripChatMessage[]) {
   for (const m of [...messages].reverse()) {
     for (const p of [...m.parts].reverse()) {
-      if (p.type !== "tool-setItinerary" || p.state !== "output-available") continue;
+      if (p.type !== "tool-arrangeTrip" || p.state !== "output-available") continue;
       const out = (p as ItineraryPart & { state: "output-available" }).output;
       if (out.status === "ok") return { toolCallId: p.toolCallId, itinerary: out.itinerary, warnings: out.warnings };
     }
@@ -51,12 +50,6 @@ function latestItinerary(messages: TripChatMessage[]) {
 }
 
 const NO_WARNINGS: string[] = [];
-
-/** Giá trị đọc/ghi ngoài vòng render (cho callback của transport). */
-function createBox<T>(initial: T) {
-  let value = initial;
-  return { get: () => value, set: (next: T) => void (value = next) };
-}
 
 const hasContent = (m: TripChatMessage) => m.parts.some((p) => p.type !== "text" || p.text);
 
@@ -90,19 +83,14 @@ export function TripPlannerPage({ id }: { id: string }) {
 }
 
 function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
-  const [trip, setTrip] = useState(initialTrip);
+  const [trip] = useState(initialTrip);
   const [input, setInput] = useState("");
   const [selectedDay, setSelectedDay] = useState(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [routing, setRouting] = useState(false);
   // Thu gọn danh sách lộ trình để bản đồ chiếm toàn bộ cột trái
   const [listOpen, setListOpen] = useState(true);
 
-  // Transport đọc lộ trình + phương tiện mới nhất lúc gửi, kèm theo mỗi lượt chat (kể cả lượt tự gửi sau askUser)
-  const [context] = useState(() => createBox({ itinerary: initialTrip.itinerary, mode: initialTrip.mode }));
-  const [transport] = useState(
-    () => new DefaultChatTransport({ api: "/api/trip-chat", body: () => ({ ...context.get() }) }),
-  );
+  const [transport] = useState(() => new DefaultChatTransport({ api: "/api/trip-chat" }));
 
   const { messages, sendMessage, status, stop, error, regenerate, addToolOutput } = useChat<TripChatMessage>({
     id: initialTrip.id,
@@ -121,10 +109,6 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const warnings = (fresh ? latest.warnings : trip.warnings) ?? NO_WARNINGS;
   const day = itinerary?.days[Math.min(selectedDay, itinerary.days.length - 1)] ?? null;
   const dayIndex = itinerary ? Math.min(selectedDay, itinerary.days.length - 1) : 0;
-
-  useEffect(() => {
-    context.set({ itinerary, mode: trip.mode });
-  }, [context, itinerary, trip.mode]);
 
   // Lưu vào localStorage khi AI trả lời xong hoặc lộ trình thay đổi
   useEffect(() => {
@@ -154,57 +138,6 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   ) as Extract<Part, { type: "tool-askUser" }> | undefined;
 
   const showTyping = isBusy && (!lastMessage || lastMessage.role === "user" || !hasContent(lastMessage));
-
-  /** Tính lại quãng đường sau khi người dùng tự sửa lộ trình. */
-  async function recompute(next: Itinerary, mode: TravelMode, optimize: boolean) {
-    const appliedToolCallId = latest?.toolCallId ?? trip.appliedToolCallId;
-    // Hiện ngay thay đổi, quãng đường cập nhật sau
-    setTrip((t) => ({ ...t, mode, itinerary: next, appliedToolCallId }));
-    setRouting(true);
-    try {
-      const res = await fetch("/api/trip-route", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          optimize,
-          itinerary: {
-            title: next.title,
-            days: next.days.map(({ date, start, end, stops }) => ({
-              date,
-              start,
-              end,
-              stops: stops.map(({ placeId, slot, time, durationMin, note }) => ({ placeId, slot, time, durationMin, note })),
-            })),
-          },
-        }),
-      });
-      const result = await res.json();
-      if (result.status === "ok") {
-        setTrip((t) => ({ ...t, itinerary: result.itinerary, warnings: result.warnings, appliedToolCallId }));
-      }
-    } catch (e) {
-      console.error("trip-route:", e);
-    } finally {
-      setRouting(false);
-    }
-  }
-
-  function removeStop(index: number) {
-    if (!itinerary) return;
-    const days = itinerary.days.map((d, i) => {
-      if (i !== dayIndex) return d;
-      // Bỏ điểm và gộp hai chặng kề nhau thành một (chờ tính lại)
-      return { ...d, stops: d.stops.filter((_, j) => j !== index), legs: [] };
-    });
-    recompute({ ...itinerary, days }, trip.mode, false);
-    setActiveIndex(null);
-  }
-
-  function changeMode(mode: TravelMode) {
-    if (itinerary) recompute(itinerary, mode, true);
-    else setTrip((t) => ({ ...t, mode }));
-  }
 
   function send(text: string) {
     if (!text.trim() || isBusy) return;
@@ -272,12 +205,9 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
             >
               <ItineraryList
                 activeIndex={activeIndex}
-                busy={routing || isBusy}
+                busy={isBusy}
                 days={itinerary.days}
-                mode={trip.mode}
                 onActivate={setActiveIndex}
-                onModeChange={changeMode}
-                onRemove={removeStop}
                 onSelectDay={(i) => {
                   setSelectedDay(i);
                   setActiveIndex(null);

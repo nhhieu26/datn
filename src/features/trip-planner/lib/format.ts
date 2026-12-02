@@ -1,4 +1,4 @@
-import type { Leg, Slot, Stop, TravelMode } from "./itinerary";
+import type { Leg, Slot, Stop } from "./itinerary";
 
 /** Giải mã Encoded Polyline của Google thành danh sách [lat, lng]. */
 export function decodePolyline(encoded: string): [number, number][] {
@@ -40,10 +40,6 @@ export const totals = (legs: (Leg | null)[]) => ({
   durationMin: legs.reduce((s, l) => s + (l?.durationS ?? 0), 0) / 60,
 });
 
-export const MODE_LABEL: Record<TravelMode, string> = { car: "Ô tô", motorbike: "Xe máy", walk: "Đi bộ" };
-
-// Google Maps URLs không có chế độ xe máy → dùng ô tô, người dùng tự đổi trong Google Maps
-const GOOGLE_TRAVEL_MODE: Record<TravelMode, string> = { car: "driving", motorbike: "driving", walk: "walking" };
 // Giới hạn của Google Maps URLs: tối đa 9 điểm dừng giữa đường trong một link
 const MAX_WAYPOINTS = 9;
 
@@ -53,7 +49,7 @@ type MapPoint = { lat: number; lng: number; googlePlaceId?: string | null };
  * Link chỉ đường trên Google Maps (https://developers.google.com/maps/documentation/urls/get-started#directions-action)
  * đi lần lượt qua `points`. Có Place ID thì Google Maps hiện đúng tên địa điểm thay vì tọa độ.
  */
-export function googleDirectionsUrl(points: MapPoint[], mode: TravelMode): string {
+export function googleDirectionsUrl(points: MapPoint[]): string {
   const coord = (p: MapPoint) => `${p.lat},${p.lng}`;
   const origin = points[0];
   const destination = points[points.length - 1];
@@ -69,7 +65,7 @@ export function googleDirectionsUrl(points: MapPoint[], mode: TravelMode): strin
       params.set("waypoint_place_ids", waypoints.map((p) => p.googlePlaceId).join("|"));
     }
   }
-  params.set("travelmode", GOOGLE_TRAVEL_MODE[mode]);
+  params.set("travelmode", "driving");
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
@@ -77,7 +73,7 @@ export function googleDirectionsUrl(points: MapPoint[], mode: TravelMode): strin
  * Các link chỉ đường cho cả ngày. Ngày quá nhiều điểm thì chia thành nhiều đoạn nối tiếp
  * (điểm cuối đoạn trước là điểm đầu đoạn sau). Bỏ các điểm trùng liền kề (vd ăn sáng tại khách sạn).
  */
-export function googleDirectionsUrlsForDay(stops: Stop[], mode: TravelMode): string[] {
+export function googleDirectionsUrlsForDay(stops: Stop[]): string[] {
   const points: MapPoint[] = [];
   stops.forEach((s, i) => {
     if (i === 0 || stops[i - 1].placeId !== s.placeId) points.push(s.place);
@@ -87,7 +83,7 @@ export function googleDirectionsUrlsForDay(stops: Stop[], mode: TravelMode): str
   const perLink = MAX_WAYPOINTS + 2;
   const urls: string[] = [];
   for (let start = 0; start < points.length - 1; start += perLink - 1) {
-    urls.push(googleDirectionsUrl(points.slice(start, start + perLink), mode));
+    urls.push(googleDirectionsUrl(points.slice(start, start + perLink)));
   }
   return urls;
 }

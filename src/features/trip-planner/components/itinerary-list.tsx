@@ -2,15 +2,12 @@
 
 import {
   BedDoubleIcon,
-  BikeIcon,
   CarIcon,
   ClockIcon,
   ExternalLinkIcon,
-  FootprintsIcon,
   LandmarkIcon,
   MapIcon,
   RouteIcon,
-  TrashIcon,
   TriangleAlertIcon,
   UtensilsIcon,
 } from "lucide-react";
@@ -20,14 +17,11 @@ import {
   formatKm,
   googleDirectionsUrl,
   googleDirectionsUrlsForDay,
-  MODE_LABEL,
   SLOT_COLOR,
   SLOT_LABEL,
   totals,
 } from "@/features/trip-planner/lib/format";
-import { type Day, isMeal, type Leg, type Stop, type TravelMode } from "@/features/trip-planner/lib/itinerary";
-
-const MODE_ICON = { car: CarIcon, motorbike: BikeIcon, walk: FootprintsIcon } as const;
+import { type Day, isMeal, type Leg, type Stop } from "@/features/trip-planner/lib/itinerary";
 
 function SlotIcon({ stop }: { stop: Stop }) {
   const Icon = stop.slot === "hotel" ? BedDoubleIcon : isMeal(stop.slot) ? UtensilsIcon : LandmarkIcon;
@@ -38,22 +32,16 @@ export function ItineraryList({
   days,
   selectedDay,
   onSelectDay,
-  mode,
-  onModeChange,
   activeIndex,
   onActivate,
-  onRemove,
   busy,
   warnings,
 }: {
   days: Day[];
   selectedDay: number;
   onSelectDay: (day: number) => void;
-  mode: TravelMode;
-  onModeChange: (mode: TravelMode) => void;
   activeIndex: number | null;
   onActivate: (index: number | null) => void;
-  onRemove: (index: number) => void;
   busy: boolean;
   warnings: string[];
 }) {
@@ -67,8 +55,7 @@ export function ItineraryList({
   }, [activeIndex]);
 
   const sum = day ? totals(day.legs) : null;
-  const mapsUrls = day ? googleDirectionsUrlsForDay(day.stops, mode) : [];
-  const ModeIcon = MODE_ICON[mode];
+  const mapsUrls = day ? googleDirectionsUrlsForDay(day.stops) : [];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -88,22 +75,6 @@ export function ItineraryList({
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-1.5 text-sm text-new-title">
-          <ModeIcon className="size-4 text-new-teal-cta" />
-          <select
-            aria-label="Phương tiện di chuyển"
-            className="rounded border border-new-input-border bg-white py-1 pr-7 pl-2 text-sm focus:border-new-teal focus:outline-none"
-            disabled={busy}
-            onChange={(e) => onModeChange(e.target.value as TravelMode)}
-            value={mode}
-          >
-            {(Object.keys(MODE_LABEL) as TravelMode[]).map((m) => (
-              <option key={m} value={m}>
-                {MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {day && sum && (
@@ -154,11 +125,10 @@ export function ItineraryList({
               active={i === activeIndex}
               index={i}
               onActivate={onActivate}
-              onRemove={busy || day.stops.length <= 1 ? undefined : () => onRemove(i)}
               stop={stop}
             />
             {i < day.stops.length - 1 && (
-              <LegRow from={stop} leg={day.legs[i]} mode={mode} to={day.stops[i + 1]} />
+              <LegRow from={stop} leg={day.legs[i]} to={day.stops[i + 1]} />
             )}
           </Fragment>
         ))}
@@ -172,13 +142,11 @@ function StopItem({
   index,
   active,
   onActivate,
-  onRemove,
 }: {
   stop: Stop;
   index: number;
   active: boolean;
   onActivate: (index: number | null) => void;
-  onRemove?: () => void;
 }) {
   const p = stop.place;
   const color = SLOT_COLOR[stop.slot];
@@ -228,23 +196,12 @@ function StopItem({
           </p>
           {stop.note && <p className="mt-1 text-xs text-new-title">{stop.note}</p>}
         </div>
-        {onRemove && (
-          <button
-            aria-label={`Xóa ${p.name} khỏi lộ trình`}
-            className="self-start rounded p-1 text-new-placeholder opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100 focus:opacity-100"
-            onClick={onRemove}
-            type="button"
-          >
-            <TrashIcon className="size-4" />
-          </button>
-        )}
       </div>
     </li>
   );
 }
 
-function LegRow({ from, to, leg, mode }: { from: Stop; to: Stop; leg?: Leg | null; mode: TravelMode }) {
-  const Icon = MODE_ICON[mode];
+function LegRow({ from, to, leg }: { from: Stop; to: Stop; leg?: Leg | null }) {
   const samePlace = from.placeId === to.placeId;
   return (
     <li className="flex gap-3">
@@ -252,7 +209,7 @@ function LegRow({ from, to, leg, mode }: { from: Stop; to: Stop; leg?: Leg | nul
         <span className="h-full min-h-8 w-0.5 bg-new-chip" />
       </div>
       <p className="flex items-center gap-1.5 py-2 text-xs font-medium text-new-paragraph">
-        <Icon className="size-3.5 text-new-teal-cta" />
+        <CarIcon className="size-3.5 text-new-teal-cta" />
         {samePlace
           ? "Cùng địa điểm"
           : !leg
@@ -262,7 +219,7 @@ function LegRow({ from, to, leg, mode }: { from: Stop; to: Stop; leg?: Leg | nul
           <a
             aria-label={`Chỉ đường từ ${from.place.name} đến ${to.place.name} trên Google Maps`}
             className="ml-1 flex items-center gap-0.5 font-semibold text-new-teal-cta hover:underline"
-            href={googleDirectionsUrl([from.place, to.place], mode)}
+            href={googleDirectionsUrl([from.place, to.place])}
             rel="noreferrer"
             target="_blank"
           >
