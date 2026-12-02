@@ -22,6 +22,7 @@ import {
   FIXED_TIME_SLOTS,
   TIME_BOUNDARIES,
   getSlotsWithinRange,
+  slotsForOpeningHours,
 } from "@/entities/restaurant/time-slots";
 import { LocationPicker, type LatLng } from "@/shared/components/location-picker";
 import { GooglePlaceAutofill } from "@/shared/components/google-place-autofill";
@@ -29,6 +30,7 @@ import {
   matchProvinceId,
   type PlaceAutofill,
 } from "@/shared/lib/google-place-autofill";
+import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { RestaurantDetailPreview } from "./restaurant-detail-preview";
 import { RestaurantIcon } from "./restaurant-icon";
 
@@ -199,6 +201,26 @@ export function RestaurantForm({
     );
   };
 
+  // Số khung giờ vừa được chọn từ giờ mở cửa Google (0 = không có)
+  const [googleSlotCount, setGoogleSlotCount] = useState(0);
+
+  // Áp dụng gợi ý AI: dùng state mới nhất để không ghi đè mô tả người dùng vừa gõ
+  const { request: requestPlaceContent, status: aiStatus } = usePlaceContent(
+    "restaurant",
+    (suggestion) =>
+      setForm((prev) => ({
+        ...prev,
+        description:
+          prev.description.trim() || !suggestion.description
+            ? prev.description
+            : suggestion.description.slice(0, MAX_DESCRIPTION_LENGTH),
+        tagIds: [
+          ...prev.tagIds,
+          ...suggestion.tagIds.filter((id) => !prev.tagIds.includes(id)),
+        ],
+      }))
+  );
+
   // Tự điền từ Google Maps; mô tả chỉ điền khi đang trống để không ghi đè nội dung đã nhập
   const applyGooglePlace = (place: PlaceAutofill) => {
     const provinceId = matchProvinceId(
@@ -206,6 +228,19 @@ export function RestaurantForm({
       place.address,
       provinces
     );
+    // Khung giờ từ giờ mở cửa Google: chỉ thêm, không xóa khung đã chọn
+    const googleSlots =
+      place.openTime && place.closeTime
+        ? slotsForOpeningHours(place.openTime, place.closeTime)
+        : [];
+    setGoogleSlotCount(googleSlots.length);
+    const mergedSlots = (existing: TimeSlotDraft[]) => {
+      const startTimes = new Set(existing.map((s) => s.startTime));
+      return sortTimeSlots([
+        ...existing,
+        ...googleSlots.filter((s) => !startTimes.has(s.startTime)),
+      ]);
+    };
     setForm((prev) => ({
       ...prev,
       name: place.name,
@@ -217,7 +252,9 @@ export function RestaurantForm({
         prev.description.trim() || !place.description
           ? prev.description
           : place.description.slice(0, MAX_DESCRIPTION_LENGTH),
+      timeSlots: mergedSlots(prev.timeSlots),
     }));
+    requestPlaceContent(place);
     if (!provinceId)
       return "Không xác định được tỉnh/thành, vui lòng chọn lại bên dưới.";
   };
@@ -409,6 +446,16 @@ export function RestaurantForm({
               maxPhotos={MAX_PHOTOS - form.photos.length}
               onPhotos={addGooglePhotos}
               onPick={applyGooglePlace}
+              status={
+                <>
+                  {googleSlotCount > 0 ? (
+                    <p className="text-xs text-muted-foreground-1">
+                      Đã chọn {googleSlotCount} khung giờ theo giờ mở cửa.
+                    </p>
+                  ) : null}
+                  {aiStatus}
+                </>
+              }
             />
 
             <div>

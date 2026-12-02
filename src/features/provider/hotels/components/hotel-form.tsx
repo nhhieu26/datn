@@ -24,6 +24,7 @@ import {
   matchProvinceId,
   type PlaceAutofill,
 } from "@/shared/lib/google-place-autofill";
+import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { HotelDetailPreview } from "./hotel-detail-preview";
 import { HotelIcon } from "./hotel-icon";
 
@@ -320,6 +321,33 @@ export function HotelForm({
     );
   };
 
+  // Áp dụng gợi ý AI: dùng state mới nhất để không ghi đè mô tả người dùng vừa gõ
+  const { request: requestPlaceContent, status: aiStatus } = usePlaceContent(
+    "hotel",
+    (suggestion) =>
+      setForm((prev) => {
+        const seen = new Set(prev.amenities.map((a) => a.toLowerCase()));
+        const newAmenities = suggestion.amenities.filter((a) => {
+          const key = a.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        return {
+          ...prev,
+          description:
+            prev.description.trim() || !suggestion.description
+              ? prev.description
+              : suggestion.description.slice(0, MAX_DESCRIPTION_LENGTH),
+          tagIds: [
+            ...prev.tagIds,
+            ...suggestion.tagIds.filter((id) => !prev.tagIds.includes(id)),
+          ],
+          amenities: [...prev.amenities, ...newAmenities],
+        };
+      })
+  );
+
   // Tự điền từ Google Maps; mô tả chỉ điền khi đang trống để không ghi đè nội dung đã nhập
   const applyGooglePlace = (place: PlaceAutofill) => {
     const provinceId = matchProvinceId(
@@ -338,6 +366,7 @@ export function HotelForm({
           ? prev.description
           : place.description.slice(0, MAX_DESCRIPTION_LENGTH),
     }));
+    requestPlaceContent(place);
     if (!provinceId)
       return "Không xác định được tỉnh/thành, vui lòng chọn lại bên dưới.";
   };
@@ -552,6 +581,7 @@ export function HotelForm({
                 maxPhotos={MAX_PHOTOS - form.photos.length}
                 onPhotos={addGooglePhotos}
                 onPick={applyGooglePlace}
+                status={aiStatus}
               />
 
               <div>
