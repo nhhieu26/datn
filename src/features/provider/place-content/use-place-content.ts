@@ -4,25 +4,40 @@ import { createElement, useEffect, useRef, useState, type ReactNode } from "reac
 import type { PlaceAutofill } from "@/shared/lib/google-place-autofill";
 import { suggestPlaceContent } from "./actions";
 import { createLatestGuard } from "./latest-guard";
+import type { AppliedSummary, LastAutofill } from "./merge";
 import type { PlaceContentKind, PlaceContentSuggestion } from "./prompt";
 
 type State =
   | { phase: "idle" }
   | { phase: "loading" }
-  | { phase: "done"; tags: number; amenities: number }
+  | { phase: "done"; applied: AppliedSummary }
   | { phase: "error"; message: string };
 
-// Gọi AI gợi ý mô tả/tag/tiện nghi sau khi chọn địa điểm; chỉ áp dụng kết quả của lần gọi mới nhất
+// Gọi AI gợi ý mô tả/tag/tiện nghi sau khi chọn địa điểm; chỉ áp dụng kết quả của lần gọi mới nhất.
+// `apply` gộp gợi ý vào form (xem mergeSuggestion) và trả về những gì thực sự đã áp dụng.
 export function usePlaceContent(
   kind: PlaceContentKind,
-  apply: (suggestion: PlaceContentSuggestion) => void
-): { request: (place: PlaceAutofill) => void; status: ReactNode } {
+  apply: (suggestion: PlaceContentSuggestion, lastAuto: LastAutofill) => AppliedSummary
+): {
+  request: (place: PlaceAutofill) => void;
+  /** Hủy kết quả AI đang chờ (gọi ngay khi bắt đầu chọn địa điểm mới) */
+  cancel: () => void;
+  /** Những gì autofill đã ghi vào form lần gần nhất (form cập nhật phần mô tả của Google) */
+  lastAutoRef: { current: LastAutofill };
+  status: ReactNode;
+} {
   const [state, setState] = useState<State>({ phase: "idle" });
   const guardRef = useRef(createLatestGuard());
+  const lastAutoRef = useRef<LastAutofill>({ description: null, tagIds: [], amenities: [] });
   const applyRef = useRef(apply);
   useEffect(() => {
     applyRef.current = apply;
   });
+
+  const cancel = () => {
+    guardRef.current.next();
+    setState({ phase: "idle" });
+  };
 
   const request = (place: PlaceAutofill) => {
     const id = guardRef.current.next();
@@ -42,12 +57,13 @@ export function usePlaceContent(
           setState({ phase: "error", message: result.error });
           return;
         }
-        applyRef.current(result.data);
-        setState({
-          phase: "done",
-          tags: result.data.tagIds.length,
-          amenities: result.data.amenities.length,
-        });
+        const applied = applyRef.current(result.data, lastAutoRef.current);
+        lastAutoRef.current = {
+          description: applied.description ? result.data.description : lastAutoRef.current.description,
+          tagIds: applied.tagIds,
+          amenities: applied.amenities,
+        };
+        setState({ phase: "done", applied });
       })
       .catch(() => {
         if (!guardRef.current.isLatest(id)) return;
@@ -60,26 +76,26 @@ export function usePlaceContent(
 
   let status: ReactNode = null;
   if (state.phase === "loading") {
-    status = createElement(
-      "p",
-      { className: "text-xs text-muted-foreground-1" },
-      "Đang viết mô tả & gợi ý tag bằng AI…"
-    );
+    status = createElement("span", null, "Đang viết mô tả & gợi ý tag bằng AI…");
   } else if (state.phase === "done") {
-    const amenityText =
-      state.amenities > 0 ? `, ${state.amenities} tiện nghi` : "";
-    status = createElement(
-      "p",
-      { className: "text-xs text-muted-foreground-1" },
-      `AI đã gợi ý mô tả, ${state.tags} tag${amenityText}. Kiểm tra lại trước khi lưu.`
-    );
+    const { applied } = state;
+    if (!applied.description && applied.tagIds.length === 0 && applied.amenities.length === 0) {
+      status = createElement("span", null, "AI không có gợi ý mới (giữ nội dung bạn đã nhập).");
+    } else {
+      const parts = [
+        applied.description ? "mô tả" : null,
+        `${applied.tagIds.length} tag`,
+        applied.amenities.length > 0 ? `${applied.amenities.length} tiện nghi` : null,
+      ].filter(Boolean);
+      status = createElement(
+        "span",
+        null,
+        `AI đã gợi ý ${parts.join(", ")}. Kiểm tra lại trước khi lưu.`
+      );
+    }
   } else if (state.phase === "error") {
-    status = createElement(
-      "p",
-      { className: "text-xs text-amber-600" },
-      state.message
-    );
+    status = createElement("span", { className: "text-amber-600" }, state.message);
   }
 
-  return { request, status };
+  return { request, cancel, lastAutoRef, status };
 }

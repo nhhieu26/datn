@@ -4,7 +4,9 @@ import type { Province, Tag } from "@/generated/prisma/client";
 import {
   startTransition,
   useActionState,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -30,6 +32,7 @@ import {
   matchProvinceId,
   type PlaceAutofill,
 } from "@/shared/lib/google-place-autofill";
+import { mergeSuggestion } from "@/features/provider/place-content/merge";
 import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { RestaurantDetailPreview } from "./restaurant-detail-preview";
 import { RestaurantIcon } from "./restaurant-icon";
@@ -201,27 +204,37 @@ export function RestaurantForm({
     );
   };
 
-  // Số khung giờ vừa được chọn từ giờ mở cửa Google (0 = không có)
+  // Số khung giờ vừa được thêm từ giờ mở cửa Google (0 = không có)
   const [googleSlotCount, setGoogleSlotCount] = useState(0);
 
-  // Áp dụng gợi ý AI: dùng state mới nhất để không ghi đè mô tả người dùng vừa gõ
-  const { request: requestPlaceContent, status: aiStatus } = usePlaceContent(
-    "restaurant",
-    (suggestion) =>
-      setForm((prev) => ({
-        ...prev,
-        description:
-          prev.description.trim() || !suggestion.description
-            ? prev.description
-            : suggestion.description.slice(0, MAX_DESCRIPTION_LENGTH),
-        tagIds: [
-          ...prev.tagIds,
-          ...suggestion.tagIds.filter((id) => !prev.tagIds.includes(id)),
-        ],
-      }))
-  );
+  // Bản sao form mới nhất (đã render) để gộp gợi ý AI mà không ghi đè nội dung người dùng vừa nhập
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  });
 
-  // Tự điền từ Google Maps; mô tả chỉ điền khi đang trống để không ghi đè nội dung đã nhập
+  const {
+    request: requestPlaceContent,
+    cancel: cancelPlaceContent,
+    lastAutoRef,
+    status: aiStatus,
+  } = usePlaceContent("restaurant", (suggestion, lastAuto) => {
+    const { next, applied } = mergeSuggestion(
+      { ...formRef.current, amenities: [] },
+      suggestion,
+      lastAuto
+    );
+    setForm((prev) => ({
+      ...prev,
+      description: applied.description
+        ? next.description.slice(0, MAX_DESCRIPTION_LENGTH)
+        : prev.description,
+      tagIds: next.tagIds,
+    }));
+    return applied;
+  });
+
+  // Tự điền từ Google Maps; mô tả chỉ ghi khi đang trống hoặc vẫn là bản autofill trước đó
   const applyGooglePlace = (place: PlaceAutofill) => {
     const provinceId = matchProvinceId(
       place.provinceName,
@@ -233,27 +246,38 @@ export function RestaurantForm({
       place.openTime && place.closeTime
         ? slotsForOpeningHours(place.openTime, place.closeTime)
         : [];
-    setGoogleSlotCount(googleSlots.length);
-    const mergedSlots = (existing: TimeSlotDraft[]) => {
-      const startTimes = new Set(existing.map((s) => s.startTime));
-      return sortTimeSlots([
-        ...existing,
-        ...googleSlots.filter((s) => !startTimes.has(s.startTime)),
-      ]);
-    };
-    setForm((prev) => ({
-      ...prev,
-      name: place.name,
-      address: place.address || prev.address,
-      location: place.location,
-      provinceId: provinceId ?? prev.provinceId,
-      phone: place.phone?.slice(0, 20) ?? prev.phone,
-      description:
-        prev.description.trim() || !place.description
-          ? prev.description
-          : place.description.slice(0, MAX_DESCRIPTION_LENGTH),
-      timeSlots: mergedSlots(prev.timeSlots),
-    }));
+    const existingStarts = new Set(
+      formRef.current.timeSlots.map((s) => s.startTime)
+    );
+    setGoogleSlotCount(
+      googleSlots.filter((s) => !existingStarts.has(s.startTime)).length
+    );
+    const currentDescription = formRef.current.description;
+    const replaceDescription =
+      !currentDescription.trim() ||
+      currentDescription === lastAutoRef.current.description;
+    const googleDescription = (place.description ?? "").slice(
+      0,
+      MAX_DESCRIPTION_LENGTH
+    );
+    if (replaceDescription)
+      lastAutoRef.current.description = googleDescription || null;
+    setForm((prev) => {
+      const startTimes = new Set(prev.timeSlots.map((s) => s.startTime));
+      return {
+        ...prev,
+        name: place.name,
+        address: place.address || prev.address,
+        location: place.location,
+        provinceId: provinceId ?? prev.provinceId,
+        phone: place.phone?.slice(0, 20) ?? prev.phone,
+        description: replaceDescription ? googleDescription : prev.description,
+        timeSlots: sortTimeSlots([
+          ...prev.timeSlots,
+          ...googleSlots.filter((s) => !startTimes.has(s.startTime)),
+        ]),
+      };
+    });
     requestPlaceContent(place);
     if (!provinceId)
       return "Không xác định được tỉnh/thành, vui lòng chọn lại bên dưới.";
@@ -430,6 +454,25 @@ export function RestaurantForm({
         </div>
       ) : null}
 
+      <GooglePlaceAutofill
+        kind="restaurant"
+        maxPhotos={MAX_PHOTOS - form.photos.length}
+        onPhotos={addGooglePhotos}
+        onPick={applyGooglePlace}
+        onPickStart={cancelPlaceContent}
+        status={
+          googleSlotCount > 0 || aiStatus ? (
+            <>
+              {googleSlotCount > 0 ? (
+                <span>Đã chọn {googleSlotCount} khung giờ theo giờ mở cửa.</span>
+              ) : null}
+              {googleSlotCount > 0 && aiStatus ? " · " : null}
+              {aiStatus}
+            </>
+          ) : null
+        }
+      />
+
       <div className="rounded-xl border border-card-line bg-card p-4 shadow-2xs md:p-5">
         <PrelineStepper
           currentStep={currentStep}
@@ -441,23 +484,6 @@ export function RestaurantForm({
       <div className="space-y-4 sm:space-y-6">
         {currentStep === 1 ? (
           <Card title="Thông tin cơ bản & Địa điểm">
-            <GooglePlaceAutofill
-              kind="restaurant"
-              maxPhotos={MAX_PHOTOS - form.photos.length}
-              onPhotos={addGooglePhotos}
-              onPick={applyGooglePlace}
-              status={
-                <>
-                  {googleSlotCount > 0 ? (
-                    <p className="text-xs text-muted-foreground-1">
-                      Đã chọn {googleSlotCount} khung giờ theo giờ mở cửa.
-                    </p>
-                  ) : null}
-                  {aiStatus}
-                </>
-              }
-            />
-
             <div>
               <label className={labelClass} htmlFor="name">
                 Tên nhà hàng {requiredMark}

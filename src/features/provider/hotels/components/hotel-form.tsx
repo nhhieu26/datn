@@ -4,7 +4,9 @@ import type { Province, Tag } from "@/generated/prisma/client";
 import {
   startTransition,
   useActionState,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -24,6 +26,7 @@ import {
   matchProvinceId,
   type PlaceAutofill,
 } from "@/shared/lib/google-place-autofill";
+import { mergeSuggestion } from "@/features/provider/place-content/merge";
 import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { HotelDetailPreview } from "./hotel-detail-preview";
 import { HotelIcon } from "./hotel-icon";
@@ -321,50 +324,53 @@ export function HotelForm({
     );
   };
 
-  // Áp dụng gợi ý AI: dùng state mới nhất để không ghi đè mô tả người dùng vừa gõ
-  const { request: requestPlaceContent, status: aiStatus } = usePlaceContent(
-    "hotel",
-    (suggestion) =>
-      setForm((prev) => {
-        const seen = new Set(prev.amenities.map((a) => a.toLowerCase()));
-        const newAmenities = suggestion.amenities.filter((a) => {
-          const key = a.toLowerCase();
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
-        return {
-          ...prev,
-          description:
-            prev.description.trim() || !suggestion.description
-              ? prev.description
-              : suggestion.description.slice(0, MAX_DESCRIPTION_LENGTH),
-          tagIds: [
-            ...prev.tagIds,
-            ...suggestion.tagIds.filter((id) => !prev.tagIds.includes(id)),
-          ],
-          amenities: [...prev.amenities, ...newAmenities],
-        };
-      })
-  );
+  // Bản sao form mới nhất (đã render) để gộp gợi ý AI mà không ghi đè nội dung người dùng vừa nhập
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  });
 
-  // Tự điền từ Google Maps; mô tả chỉ điền khi đang trống để không ghi đè nội dung đã nhập
+  const {
+    request: requestPlaceContent,
+    cancel: cancelPlaceContent,
+    lastAutoRef,
+    status: aiStatus,
+  } = usePlaceContent("hotel", (suggestion, lastAuto) => {
+    const { next, applied } = mergeSuggestion(formRef.current, suggestion, lastAuto);
+    setForm((prev) => ({
+      ...prev,
+      description: applied.description
+        ? next.description.slice(0, MAX_DESCRIPTION_LENGTH)
+        : prev.description,
+      tagIds: next.tagIds,
+      amenities: next.amenities,
+    }));
+    return applied;
+  });
+
+  // Tự điền từ Google Maps; mô tả chỉ ghi khi đang trống hoặc vẫn là bản autofill trước đó
   const applyGooglePlace = (place: PlaceAutofill) => {
     const provinceId = matchProvinceId(
       place.provinceName,
       place.address,
       provinces
     );
+    const currentDescription = formRef.current.description;
+    const replaceDescription =
+      !currentDescription.trim() ||
+      currentDescription === lastAutoRef.current.description;
+    const googleDescription = (place.description ?? "").slice(
+      0,
+      MAX_DESCRIPTION_LENGTH
+    );
+    if (replaceDescription) lastAutoRef.current.description = googleDescription || null;
     setForm((prev) => ({
       ...prev,
       name: place.name,
       address: place.address || prev.address,
       location: place.location,
       provinceId: provinceId ?? prev.provinceId,
-      description:
-        prev.description.trim() || !place.description
-          ? prev.description
-          : place.description.slice(0, MAX_DESCRIPTION_LENGTH),
+      description: replaceDescription ? googleDescription : prev.description,
     }));
     requestPlaceContent(place);
     if (!provinceId)
@@ -564,6 +570,15 @@ export function HotelForm({
         </div>
       ) : null}
 
+      <GooglePlaceAutofill
+        kind="hotel"
+        maxPhotos={MAX_PHOTOS - form.photos.length}
+        onPhotos={addGooglePhotos}
+        onPick={applyGooglePlace}
+        onPickStart={cancelPlaceContent}
+        status={aiStatus}
+      />
+
       <div className="rounded-xl border border-card-line bg-card p-4 shadow-2xs md:p-5">
         <PrelineStepper
           currentStep={currentStep}
@@ -576,14 +591,6 @@ export function HotelForm({
         {currentStep === 1 ? (
           <>
             <Card title="Thông tin cơ bản & Địa điểm">
-              <GooglePlaceAutofill
-                kind="hotel"
-                maxPhotos={MAX_PHOTOS - form.photos.length}
-                onPhotos={addGooglePhotos}
-                onPick={applyGooglePlace}
-                status={aiStatus}
-              />
-
               <div>
                 <label className={labelClass} htmlFor="name">
                   Tên khách sạn {requiredMark}
