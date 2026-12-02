@@ -3,15 +3,15 @@
 import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
-import { dayColor, decodePolyline, SLOT_LABEL } from "../lib/format";
-import type { Itinerary, Slot } from "../types";
+import { dayColor, decodePolyline } from "../lib/format";
+import type { Itinerary } from "../types";
 
 // Advanced Marker cần Map ID; DEMO_MAP_ID dùng được khi chưa tạo Map ID riêng
 const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID";
 const VIETNAM_CENTER = { lat: 16.2, lng: 106.3 };
 
 /** Địa điểm đang xem chi tiết: từ ô tìm kiếm hoặc từ một điểm dừng của lộ trình. */
-type Detail = { placeId: string; stopInfo?: { dayIndex: number; time: string; slot: Slot } };
+type Detail = { placeId: string; fromStop: boolean };
 
 export function TripMap({
   itinerary,
@@ -151,11 +151,11 @@ export function TripMap({
     setPrevActiveKey(activeKey);
     if (activeKey) setSearchId(null);
   }
-  let detail: Detail | null = searchId ? { placeId: searchId } : null;
+  let detail: Detail | null = searchId ? { placeId: searchId, fromStop: false } : null;
   if (activeKey && itinerary) {
     const [di, si] = activeKey.split("-").map(Number);
     const stop = itinerary.days[di]?.stops[si];
-    if (stop) detail = { placeId: stop.place.id, stopInfo: { dayIndex: di, time: stop.time, slot: stop.slot } };
+    if (stop) detail = { placeId: stop.place.id, fromStop: true };
   }
 
   // Chọn kết quả trong ô tìm kiếm → mở thẻ chi tiết
@@ -181,7 +181,7 @@ export function TripMap({
 
   // Nạp chi tiết địa điểm; khi tải xong thì di chuyển bản đồ tới đó
   const placeId = detail?.placeId;
-  const isSearch = detail !== null && !detail.stopInfo;
+  const isSearch = detail !== null && !detail.fromStop;
   useEffect(() => {
     const detailsEl = detailsRef.current as google.maps.places.PlaceDetailsCompactElement | null;
     const requestEl = requestRef.current as google.maps.places.PlaceDetailsPlaceRequestElement | null;
@@ -245,11 +245,6 @@ export function TripMap({
               >
                 <XIcon className="size-4" />
               </button>
-              {detail.stopInfo && (
-                <p className="px-3 pt-3 pr-11 text-xs font-semibold" style={{ color: dayColor(detail.stopInfo.dayIndex) }}>
-                  Ngày {detail.stopInfo.dayIndex + 1} · {detail.stopInfo.time} · {SLOT_LABEL[detail.stopInfo.slot]}
-                </p>
-              )}
               <gmp-place-details-compact orientation="VERTICAL" ref={detailsRef} style={{ colorScheme: "light" }}>
                 <gmp-place-details-place-request ref={requestRef} />
                 <gmp-place-all-content />
