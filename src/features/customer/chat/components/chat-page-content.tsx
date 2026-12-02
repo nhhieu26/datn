@@ -38,11 +38,17 @@ const SUGGESTIONS = [
   "Gợi ý khách sạn/resort nghỉ dưỡng gần biển ở Cát Bà",
 ];
 
-// Tin nhắn AI có nội dung hiển thị được (chữ hoặc câu hỏi đã trả lời)
+// Tin nhắn AI có nội dung hiển thị được (chữ, câu hỏi đã trả lời hoặc tool đang chạy/đã chạy)
 const hasContent = (m: ChatMessageType) =>
-  m.parts.some(
-    (p) => (p.type === "text" && p.text) || (p.type === "tool-askUser" && p.state === "output-available"),
-  );
+  m.parts.some((p) => {
+    if (p.type === "step-start" || p.type === "reasoning" || p.type === "tool-openTripPlanner") return false;
+    if (p.type === "text") return Boolean(p.text);
+    if (p.type === "tool-askUser") return p.state === "output-available";
+    if (p.type === "tool-searchWeb")
+      return p.state !== "output-error" && !(p.state === "output-available" && p.output.status === "error");
+    if ("state" in p && p.state === "output-error") return false;
+    return true;
+  });
 
 export function ChatPageContent() {
   const router = useRouter();
@@ -184,6 +190,7 @@ export function ChatPageContent() {
                               <ChatMessage
                                 activeUrl={activeUrl}
                                 cards={cardsById.get(message.id) ?? []}
+                                live={isBusy && message.id === lastMessage?.id}
                                 message={message}
                                 onHover={setActiveUrl}
                                 pinByUrl={pinByUrl}

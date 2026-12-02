@@ -17,10 +17,10 @@ async function searchWithRetry(query: string): Promise<GPlace[]> {
 }
 
 /** Mỗi request tạo một finder riêng để đếm số lần gọi (lần thử lại không tính). */
-export function createPlaceFinder(limit = 30) {
+export function createPlaceFinder(limit = 30, limitMessage = LIMIT_MESSAGE) {
   let used = 0;
   return async function findPlace(name: string, destination: string): Promise<FindPlaceResult> {
-    if (used >= limit) return { status: "limit", message: LIMIT_MESSAGE };
+    if (used >= limit) return { status: "limit", message: limitMessage };
     used++;
     try {
       const places = await searchWithRetry(`${name}, ${destination}`);
