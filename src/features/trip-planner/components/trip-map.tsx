@@ -1,15 +1,17 @@
 "use client";
 
+import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
-import { dayColor, decodePolyline, SLOT_LABEL } from "../lib/format";
+import { dayColor, decodePolyline } from "../lib/format";
 import type { Itinerary } from "../types";
 
 // Advanced Marker cần Map ID; DEMO_MAP_ID dùng được khi chưa tạo Map ID riêng
 const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID";
 const VIETNAM_CENTER = { lat: 16.2, lng: 106.3 };
 
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Địa điểm đang xem chi tiết: từ ô tìm kiếm hoặc từ một điểm dừng của lộ trình. */
+type Detail = { placeId: string; fromStop: boolean };
 
 export function TripMap({
   itinerary,
@@ -21,13 +23,19 @@ export function TripMap({
   /** null = tất cả các ngày */
   selectedDay: number | null;
   activeKey: string | null;
-  onSelect: (key: string) => void;
+  onSelect: (key: string | null) => void;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const markersRef = useRef(new Map<string, google.maps.marker.AdvancedMarkerElement>());
-  const infoRef = useRef<google.maps.InfoWindow | null>(null);
+  const searchMarkerRef = useRef<google.maps.marker.AdvancedMarkerElement | null>(null);
+  const searchRef = useRef<HTMLElement>(null);
+  const detailsRef = useRef<HTMLElement>(null);
+  const requestRef = useRef<HTMLElement>(null);
+  const [placesReady, setPlacesReady] = useState(false);
+  const [searchId, setSearchId] = useState<string | null>(null);
+  const [prevActiveKey, setPrevActiveKey] = useState<string | null>(null);
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
@@ -47,10 +55,9 @@ export function TripMap({
             zoom: 5,
             mapTypeControl: false,
             streetViewControl: false,
-            fullscreenControl: true,
+            fullscreenControl: false,
           }),
         );
-        infoRef.current = new m.InfoWindow();
       })
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
@@ -117,39 +124,145 @@ export function TripMap({
 
     return () => {
       cancelled = true;
-      infoRef.current?.close();
       cleanups.forEach((fn) => fn());
     };
   }, [map, itinerary, selectedDay]);
 
-  // Chọn điểm → mở thông tin
+  // Tải thư viện Places (UI Kit) sau khi bản đồ sẵn sàng
   useEffect(() => {
-    if (!activeKey || !itinerary) return;
+    if (!map) return;
+    let cancelled = false;
+    google.maps
+      .importLibrary("places")
+      .then(() => !cancelled && setPlacesReady(true))
+      .catch(() => {}); // lỗi Places không làm mất bản đồ; chỉ ẩn ô tìm kiếm
+    return () => {
+      cancelled = true;
+    };
+  }, [map]);
+
+  const clearSearchMarker = () => {
+    if (searchMarkerRef.current) searchMarkerRef.current.map = null;
+    searchMarkerRef.current = null;
+  };
+
+  // Chọn điểm dừng (ghim hoặc timeline) → thẻ chi tiết lấy theo điểm đó, thay cho kết quả tìm kiếm
+  if (activeKey !== prevActiveKey) {
+    setPrevActiveKey(activeKey);
+    if (activeKey) setSearchId(null);
+  }
+  let detail: Detail | null = searchId ? { placeId: searchId, fromStop: false } : null;
+  if (activeKey && itinerary) {
     const [di, si] = activeKey.split("-").map(Number);
     const stop = itinerary.days[di]?.stops[si];
-    const marker = markersRef.current.get(activeKey);
-    const info = infoRef.current;
-    if (!stop || !marker || !info || !map) return;
-    info.setContent(
-      `<div style="max-width:240px;font:13px/1.4 system-ui,sans-serif;color:#202124">
-        <div style="font-size:12px;font-weight:600;color:${dayColor(di)}">Ngày ${di + 1} · ${stop.time} · ${SLOT_LABEL[stop.slot]}</div>
-        <div style="font-weight:600;margin-top:2px">${escapeHtml(stop.place.name)}</div>
-        <div style="color:#5f6368;margin-top:2px">${escapeHtml(stop.place.address)}</div>
-      </div>`,
-    );
-    info.open({ map, anchor: marker });
-  }, [map, itinerary, activeKey]);
+    if (stop) detail = { placeId: stop.place.id, fromStop: true };
+  }
+
+  // Chọn kết quả trong ô tìm kiếm → mở thẻ chi tiết
+  useEffect(() => {
+    const el = searchRef.current;
+    if (!el || !placesReady || !map) return;
+    const onSelectPlace = (event: Event) => {
+      const id = (event as google.maps.places.PlaceSelectEvent).place?.id;
+      if (!id) return;
+      onSelectRef.current(null);
+      setSearchId(id);
+    };
+    const onFocus = () => {
+      (el as google.maps.places.BasicPlaceAutocompleteElement).locationBias = map.getBounds() ?? null;
+    };
+    el.addEventListener("gmp-select", onSelectPlace);
+    el.addEventListener("focusin", onFocus);
+    return () => {
+      el.removeEventListener("gmp-select", onSelectPlace);
+      el.removeEventListener("focusin", onFocus);
+    };
+  }, [placesReady, map]);
+
+  // Nạp chi tiết địa điểm; khi tải xong thì di chuyển bản đồ tới đó
+  const placeId = detail?.placeId;
+  const isSearch = detail !== null && !detail.fromStop;
+  useEffect(() => {
+    const detailsEl = detailsRef.current as google.maps.places.PlaceDetailsCompactElement | null;
+    const requestEl = requestRef.current as google.maps.places.PlaceDetailsPlaceRequestElement | null;
+    if (!placeId || !detailsEl || !requestEl || !map) return;
+    let cancelled = false;
+    const onLoad = async () => {
+      const place = detailsEl.place;
+      if (!place) return;
+      if (!place.location) await place.fetchFields({ fields: ["location"] });
+      if (cancelled || !place.location) return;
+      map.panTo(place.location);
+      if (!isSearch) return;
+      map.setZoom(16);
+      const lib = (await google.maps.importLibrary("marker")) as google.maps.MarkerLibrary;
+      if (cancelled) return;
+      clearSearchMarker();
+      searchMarkerRef.current = new lib.AdvancedMarkerElement({
+        map,
+        position: place.location,
+        content: new lib.PinElement({ background: "#ea4335", borderColor: "#ffffff", glyphColor: "#ffffff" }),
+      });
+    };
+    const handler = () => void onLoad().catch(() => {});
+    detailsEl.addEventListener("gmp-load", handler);
+    requestEl.place = placeId;
+    return () => {
+      cancelled = true;
+      clearSearchMarker();
+      detailsEl.removeEventListener("gmp-load", handler);
+    };
+  }, [placeId, isSearch, map]);
+
+  function closeDetail() {
+    setSearchId(null);
+    onSelect(null);
+  }
+
+  useEffect(() => clearSearchMarker, []);
 
   return (
-    <div className="relative isolate h-full min-h-0 overflow-hidden rounded border border-new-chip bg-white">
+    <div className="relative isolate h-full min-h-0 overflow-hidden bg-white">
       <div className="h-full w-full" ref={mapEl} />
+
+      {map && placesReady && (
+        <div className="pointer-events-none absolute top-3 bottom-3 left-3 z-10 flex w-[360px] max-w-[calc(100%-1.5rem)] flex-col gap-2">
+          <div className="pointer-events-auto shrink-0 rounded-lg bg-white shadow-lg">
+            <gmp-basic-place-autocomplete
+              included-region-codes="vn"
+              placeholder="Tìm địa điểm trên bản đồ"
+              ref={searchRef}
+              style={{ colorScheme: "light" }}
+            />
+          </div>
+          {detail && (
+            <div className="pointer-events-auto relative min-h-0 overflow-auto rounded-lg bg-white shadow-lg">
+              <button
+                aria-label="Đóng thông tin địa điểm"
+                className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-white/90 text-new-title shadow hover:text-new-teal-cta"
+                onClick={closeDetail}
+                type="button"
+              >
+                <XIcon className="size-4" />
+              </button>
+              <gmp-place-details-compact orientation="VERTICAL" ref={detailsRef} style={{ colorScheme: "light" }}>
+                <gmp-place-details-place-request ref={requestRef} />
+                <gmp-place-all-content />
+              </gmp-place-details-compact>
+            </div>
+          )}
+        </div>
+      )}
+
       {!itinerary && !error && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/60 p-6 text-center text-sm font-medium text-new-title">
-          Lộ trình sẽ hiển thị trên bản đồ sau khi Roamly AI lập xong.
+        <div className="pointer-events-none absolute inset-x-3 bottom-6 z-10 flex justify-center">
+          <p className="rounded-full bg-white/95 px-4 py-2 text-center text-sm font-medium text-new-title shadow-md">
+            Lộ trình sẽ hiển thị trên bản đồ sau khi Roamly AI lập xong.
+          </p>
         </div>
       )}
       {error && (
-        <p className="absolute inset-0 flex items-center justify-center bg-white p-4 text-center text-sm text-red-600">{error}</p>
+        <p className="absolute inset-0 z-20 flex items-center justify-center bg-white p-4 text-center text-sm text-red-600">{error}</p>
       )}
     </div>
   );
