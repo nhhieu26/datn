@@ -137,6 +137,9 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
     setItinerary(next.itinerary);
     setWarnings(next.warnings);
     setAppliedCallId(next.callId);
+    // Lộ trình mới: chỉ số điểm dừng/ngày đang chọn không còn đúng
+    setActiveKey(null);
+    setSelectedDay(null);
   }
 
   const handleEdit = useCallback((it: Itinerary, w: string[]) => {
@@ -160,10 +163,11 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
     hadItinerary.current = Boolean(itinerary);
   }, [itinerary]);
 
-  // Lưu vào localStorage khi AI trả lời xong hoặc lộ trình thay đổi
+  // Lộ trình lưu ngay khi đổi (kể cả lúc AI đang trả lời, để sửa tay không mất khi đóng tab); tin nhắn chờ AI trả lời xong
+  const savedMessages = useRef(trip.messages);
   useEffect(() => {
-    if (isBusy) return;
-    updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, appliedCallId, messages });
+    if (!isBusy) savedMessages.current = messages;
+    updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, appliedCallId, messages: savedMessages.current });
   }, [isBusy, trip, itinerary, warnings, appliedCallId, messages]);
 
   // Câu hỏi chuyển từ /chat → tự gửi một lần.
