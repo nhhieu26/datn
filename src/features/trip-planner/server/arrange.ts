@@ -56,6 +56,7 @@ export function planDays(
   sights: TripPlace[],
   days: number,
   duration: Duration,
+  extra?: Set<string>,
 ): { days: TripPlace[][]; dropped: TripPlace[]; warnings: string[] } {
   const warnings: string[] = [];
   const cap = MAX_VISITS_PER_DAY * days;
@@ -64,9 +65,9 @@ export function planDays(
   if (kept.length < days) warnings.push(`Có ít điểm tham quan (${kept.length}) hơn số ngày (${days}).`);
 
   const travel = (a: TripPlace | null, b: TripPlace) => travelMin(duration, a, b);
-  const end = (day: TripPlace[]) => visitsEnd(day, duration);
+  const end = (day: TripPlace[]) => visitsEnd(day, duration, extra);
   const order = orderStops(kept, travel);
-  const plan = splitDays(order, days, travel);
+  const plan = splitDays(order, days, travel, extra);
 
   // Điểm thứ 5 chỉ được xếp nếu kết thúc ≤ 17:30
   for (const day of plan)
@@ -95,14 +96,14 @@ export const droppedWarning = (dropped: TripPlace[]) =>
   `Chỉ xếp tối đa ${MAX_VISITS_PER_DAY} điểm mỗi ngày, bỏ bớt: ${dropped.map((p) => p.name).join(", ")}.`;
 
 /** Giờ (phút) điểm tham quan cuối ngày kết thúc: mô phỏng đúng cách scheduleDay xếp (có bữa trưa, chờ 11:00), chưa có hotel đầu ngày. */
-function visitsEnd(day: TripPlace[], duration: Duration): number {
-  const k = lunchIndex({ sights: day, startFrom: null, duration });
+function visitsEnd(day: TripPlace[], duration: Duration, extra?: Set<string>): number {
+  const k = lunchIndex({ sights: day, startFrom: null, duration, extra });
   let cursor = DAY_START;
   let pos: TripPlace | null = null;
   const lunch = () => (cursor = Math.max(cursor, LUNCH_EARLIEST) + MEAL_MIN);
   if (day.length && k === 0) lunch();
   day.forEach((p, i) => {
-    cursor += travelMin(duration, pos, p) + VISIT_MIN;
+    cursor += travelMin(duration, pos, p) + stayMin(p, extra);
     pos = p;
     if (day.length && k === i + 1) lunch();
   });
@@ -143,12 +144,13 @@ function splitDays(
   order: TripPlace[],
   days: number,
   travel: (a: TripPlace | null, b: TripPlace) => number,
+  extra?: Set<string>,
 ): TripPlace[][] {
   const n = order.length;
   if (n < days) return Array.from({ length: days }, (_, d) => (d < n ? [order[d]] : []));
 
   const cum = [0];
-  order.forEach((p, i) => cum.push(cum[i] + VISIT_MIN + travel(i > 0 ? order[i - 1] : null, p)));
+  order.forEach((p, i) => cum.push(cum[i] + stayMin(p, extra) + travel(i > 0 ? order[i - 1] : null, p)));
   const total = cum[n];
 
   const cuts = [0];

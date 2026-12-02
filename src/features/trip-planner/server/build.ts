@@ -13,6 +13,7 @@ import {
   scheduleDayFilled,
   type Duration,
 } from "./arrange";
+import { classify } from "./classify";
 import { type GPlace, placeDetails, searchNearby, textSearchNear, toCandidate, toTripPlace } from "./maps";
 
 export type BuildDeps = {
@@ -39,8 +40,6 @@ const TEXT_RADII = [
   { radius: 20000, minRating: 3.8, minReviews: 20 },
   { radius: 50000, minRating: 0, minReviews: 0 },
 ];
-const FOOD_TYPES = ["restaurant", "cafe", "food", "meal_takeaway", "bakery", "bar"];
-
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -48,14 +47,6 @@ const median = (xs: number[]) => {
 };
 const score = (g: GPlace) => (g.rating ?? 0) * Math.log10((g.userRatingCount ?? 0) + 1);
 const located = (g: GPlace) => Boolean(g.location);
-
-type Kind = "visit" | "food" | "hotel";
-const classify = (g: GPlace): Kind => {
-  const t = g.types ?? [];
-  if (t.includes("lodging")) return "hotel";
-  if (t.some((x) => FOOD_TYPES.includes(x)) && !t.includes("tourist_attraction")) return "food";
-  return "visit";
-};
 
 export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps): Promise<BuildResult> {
   const warnings: string[] = [];
