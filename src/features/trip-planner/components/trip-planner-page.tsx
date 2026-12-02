@@ -16,7 +16,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { QuestionPanel } from "@/features/customer/chat/components/question-panel";
-import { migrateTrip, pendingItinerary } from "../lib/edit-client";
+import { canRemove, hasPlace, migrateTrip, pendingItinerary } from "../lib/edit-client";
 import { summarizeItinerary } from "../lib/format";
 import { takePendingPrompt, type Trip, updateTrip } from "../lib/storage";
 import { useItineraryEditor } from "../lib/use-itinerary-editor";
@@ -108,6 +108,8 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // Tab hiển thị trên mobile (<lg)
   const [tab, setTab] = useState<Tab>(initialTrip.itinerary ? "itinerary" : "chat");
+  // Tăng mỗi lần cần focus ô tìm kiếm trên bản đồ
+  const [focusSearchSignal, setFocusSearchSignal] = useState(0);
   // Ref để mỗi request chat luôn mang bản tóm tắt lộ trình mới nhất
   const itineraryRef = useRef(itinerary);
   useEffect(() => {
@@ -140,9 +142,16 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const handleEdit = useCallback((it: Itinerary, w: string[]) => {
     setItinerary(it);
     setWarnings(w);
+    // Chỉ số điểm dừng có thể đã lệch sau khi sửa → bỏ chọn
+    setActiveKey(null);
   }, []);
-  // Task 7 truyền editor xuống bản đồ / chat
   const editor = useItineraryEditor({ itinerary, warnings, onChange: handleEdit });
+
+  const canRemoveActive = (() => {
+    if (!itinerary || !activeKey) return false;
+    const [di, si] = activeKey.split("-").map(Number);
+    return canRemove(itinerary, di, si);
+  })();
 
   // Lần đầu có lộ trình → chuyển sang tab "Lộ trình" (mobile)
   const hadItinerary = useRef(Boolean(itinerary));
@@ -215,8 +224,10 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
             activeKey={activeKey}
             editor={editor}
             itinerary={itinerary}
-            // Task 7: sau khi chuyển tab, TripMap cần focus ô tìm kiếm (hiện mới chỉ chuyển tab)
-            onFillGap={() => setTab("map")}
+            onFillGap={() => {
+              setTab("map");
+              setFocusSearchSignal((n) => n + 1);
+            }}
             onActivate={(key) => {
               setActiveKey(key);
               if (key) setTab("map");
@@ -232,7 +243,17 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
 
         {/* Cột giữa: bản đồ + tìm kiếm */}
         <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
-          <TripMap activeKey={activeKey} itinerary={itinerary} onSelect={setActiveKey} selectedDay={selectedDay} />
+          <TripMap
+            activeKey={activeKey}
+            busy={editor.busy}
+            canRemoveActive={canRemoveActive}
+            focusSearchSignal={focusSearchSignal}
+            itinerary={itinerary}
+            onAdd={editor.add}
+            onRemove={editor.remove}
+            onSelect={setActiveKey}
+            selectedDay={selectedDay}
+          />
         </div>
 
         {/* Cột phải: khung chat */}
@@ -276,7 +297,14 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
                           messageId={message.id}
                           scrollAnchor={message.role === "user" || undefined}
                         >
-                          <TripMessage live={isBusy && message.id === lastMessage?.id} message={message} showSources={message.id === sourcesId} />
+                          <TripMessage
+                            busy={editor.busy}
+                            isAdded={(placeId) => hasPlace(itinerary, placeId)}
+                            live={isBusy && message.id === lastMessage?.id}
+                            message={message}
+                            onAdd={itinerary ? editor.add : undefined}
+                            showSources={message.id === sourcesId}
+                          />
                         </MessageScrollerItem>
                       ),
                     )}

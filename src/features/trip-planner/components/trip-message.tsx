@@ -1,11 +1,12 @@
 "use client";
 
-import { CheckCircle2Icon, GlobeIcon, LoaderIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckCircle2Icon, GlobeIcon, LoaderIcon, PlusIcon, StarIcon, TriangleAlertIcon } from "lucide-react";
 import Markdown from "react-markdown";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import { MARKDOWN_COMPONENTS } from "@/features/customer/chat/components/chat-message";
-import type { TripChatMessage } from "../server/tools";
+import { photoUrl } from "../lib/format";
+import type { SuggestedPlace, TripChatMessage } from "../server/tools";
 
 type Part = TripChatMessage["parts"][number];
 
@@ -58,6 +59,64 @@ function ToolStatus({ part, live }: { part: Part; live: boolean }) {
   }
 
   return null;
+}
+
+const KIND_LABEL: Record<SuggestedPlace["kind"], string> = { visit: "Tham quan", food: "Ăn uống", hotel: "Chỗ nghỉ" };
+
+/** Lưới thẻ địa điểm AI gợi ý; `onAdd` undefined = chưa có lộ trình nên ẩn nút thêm. */
+function SuggestedPlaces({
+  places,
+  onAdd,
+  isAdded,
+  busy,
+}: {
+  places: SuggestedPlace[];
+  onAdd?: (placeId: string) => void;
+  isAdded: (placeId: string) => boolean;
+  busy: boolean;
+}) {
+  if (places.length === 0) return null;
+  return (
+    <div className="my-2 grid grid-cols-1 gap-2 first:mt-0 sm:grid-cols-2">
+      {places.map((p) => {
+        const img = photoUrl(p.photo);
+        const added = isAdded(p.id);
+        return (
+          <div className="flex flex-col overflow-hidden rounded bg-white" key={p.id}>
+            {img && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img alt={p.name} className="h-24 w-full object-cover" loading="lazy" src={img} />
+            )}
+            <div className="flex flex-1 flex-col gap-1 p-2.5">
+              <span className="w-fit rounded-full bg-new-chip px-2 py-0.5 text-[11px] font-semibold text-new-title">
+                {KIND_LABEL[p.kind]}
+              </span>
+              <p className="line-clamp-2 text-sm font-bold text-new-title">{p.name}</p>
+              <p className="line-clamp-2 text-xs">{p.address}</p>
+              {p.rating != null && (
+                <p className="flex items-center gap-1 text-xs font-medium text-new-title">
+                  <StarIcon className="size-3 fill-amber-400 text-amber-400" />
+                  {p.rating}
+                  {p.reviews != null && <span className="font-normal">({p.reviews.toLocaleString("vi-VN")})</span>}
+                </p>
+              )}
+              {onAdd && (
+                <button
+                  className="mt-auto flex items-center justify-center gap-1 rounded bg-new-teal-cta px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-new-teal-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={busy || added}
+                  onClick={() => onAdd(p.id)}
+                  type="button"
+                >
+                  {!added && <PlusIcon className="size-3.5" />}
+                  {added ? "Đã thêm" : "Thêm vào lộ trình"}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** MỘT dòng trạng thái cho tất cả lần findPlace trong tin nhắn. */
@@ -123,10 +182,17 @@ export function TripMessage({
   message,
   live = false,
   showSources = false,
+  onAdd,
+  isAdded = () => false,
+  busy = false,
 }: {
   message: TripChatMessage;
   live?: boolean;
   showSources?: boolean;
+  /** Thêm địa điểm gợi ý vào lộ trình; bỏ trống khi chưa có lộ trình (ẩn nút). */
+  onAdd?: (placeId: string) => void;
+  isAdded?: (placeId: string) => boolean;
+  busy?: boolean;
 }) {
   const isUser = message.role === "user";
   const firstFindPlace = message.parts.findIndex((p) => p.type === "tool-findPlace");
@@ -153,6 +219,20 @@ export function TripMessage({
               }
               if (part.type === "tool-findPlace")
                 return i === firstFindPlace ? <FindPlaceStatus key={i} live={live} parts={message.parts} /> : null;
+              if (part.type === "tool-suggestPlaces") {
+                if (part.state === "output-error") return null;
+                if (part.state !== "output-available")
+                  return live ? (
+                    <Status icon="loading" key={i}>
+                      Đang tìm gợi ý...
+                    </Status>
+                  ) : (
+                    <Status icon="warn" key={i}>
+                      Đã dừng
+                    </Status>
+                  );
+                return <SuggestedPlaces busy={busy} isAdded={isAdded} key={i} onAdd={onAdd} places={part.output.places} />;
+              }
               return <ToolStatus key={i} live={live} part={part} />;
             })}
           </BubbleContent>
