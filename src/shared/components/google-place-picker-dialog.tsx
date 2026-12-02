@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
 import type { PlaceAutofillKind } from "@/shared/lib/google-place-autofill";
 
@@ -59,14 +60,31 @@ function PickerBody({
   const [error, setError] = useState<string | null>(null);
   const [placeId, setPlaceId] = useState<string | null>(null);
 
-  // Esc đóng hộp thoại
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  // Esc đóng hộp thoại, trừ khi đang đóng danh sách gợi ý của ô tìm kiếm
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      const search = searchRef.current;
+      if (search && event.composedPath().includes(search)) return;
+      onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
+
+  // Khóa cuộn trang phía sau khi hộp thoại mở
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
 
   // Khởi tạo bản đồ + thư viện Places một lần
   useEffect(() => {
@@ -162,7 +180,8 @@ function PickerBody({
     };
   }, [placeId, map]);
 
-  return (
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <div className="fixed inset-0 z-80 flex items-center justify-center bg-gray-900/50 p-4">
       <div
         aria-label="Tìm trên Google Maps"
@@ -232,6 +251,7 @@ function PickerBody({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
