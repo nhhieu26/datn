@@ -4,6 +4,7 @@ import type { Itinerary, Slot, Stop, TripDay, TripPlace } from "../types";
 import {
   canRemove,
   hasPlace,
+  isStaleResponse,
   migrateTrip,
   moveStop,
   pendingItinerary,
@@ -103,5 +104,13 @@ describe("canRemove / hasPlace", () => {
     expect(hasPlace(itinerary, "c")).toBe(true);
     expect(hasPlace(itinerary, "zz")).toBe(false);
     expect(hasPlace(null, "c")).toBe(false);
+  });
+});
+
+describe("isStaleResponse", () => {
+  test("cũ khi lộ trình đã bị thay, mới khi vẫn là bản đã gửi", () => {
+    expect(isStaleResponse(itinerary, itinerary)).toBe(false);
+    expect(isStaleResponse(itinerary, { ...itinerary })).toBe(true);
+    expect(isStaleResponse(itinerary, null)).toBe(true);
   });
 });

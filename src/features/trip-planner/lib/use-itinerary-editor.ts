@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDay } from "../server/edit";
 import type { OptimizeInput } from "../server/optimize";
 import type { Itinerary } from "../types";
-import { canRemove, moveStop, removeStop, requestOptimize, toEditDays, toggleLock as toggleLockDays } from "./edit-client";
+import { canRemove, isStaleResponse, moveStop, removeStop, requestOptimize, toEditDays, toggleLock as toggleLockDays } from "./edit-client";
 
 type Pos = { di: number; si: number };
 
@@ -23,6 +23,11 @@ export function useItineraryEditor({
   const [error, setError] = useState<string | null>(null);
   // Cờ đồng bộ: state `busy` chỉ cập nhật sau render nên không chặn được hai lần bấm liên tiếp
   const busyRef = useRef(false);
+  // Lộ trình hiện tại, để bỏ phản hồi muộn khi lộ trình đã bị thay (vd AI vừa lập bản mới)
+  const currentRef = useRef(itinerary);
+  useEffect(() => {
+    currentRef.current = itinerary;
+  }, [itinerary]);
 
   const run = useCallback(
     async (input: Omit<OptimizeInput, "title">) => {
@@ -32,6 +37,7 @@ export function useItineraryEditor({
       setError(null);
       try {
         const res = await requestOptimize({ ...input, title: itinerary.title });
+        if (isStaleResponse(itinerary, currentRef.current)) return;
         if (res.status === "ok") onChange(res.itinerary, res.warnings);
         else setError(res.status === "error" ? res.message : "Không sắp xếp lại được lộ trình.");
       } finally {

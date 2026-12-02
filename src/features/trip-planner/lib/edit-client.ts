@@ -99,3 +99,8 @@ export async function requestOptimize(input: OptimizeInput): Promise<BuildResult
     return { status: "error", message: "Không kết nối được máy chủ." };
   }
 }
+
+/** Phản hồi tối ưu đã cũ nếu lộ trình hiện tại không còn là bản đã gửi đi. */
+export function isStaleResponse(sent: Itinerary | null, current: Itinerary | null): boolean {
+  return sent !== current;
+}
