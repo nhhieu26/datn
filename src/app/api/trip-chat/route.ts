@@ -16,10 +16,10 @@ import { vertex } from "@/lib/vertex";
 export const maxDuration = 300;
 
 export async function POST(req: Request) {
-  const body: { id?: string; messages: UIMessage[] } = await req.json();
+  const body: { id?: string; messages: UIMessage[]; itinerary?: string } = await req.json();
   const tools = createTripTools();
   const session = await auth().catch(() => null);
-  const instructions = tripInstructions();
+  const instructions = tripInstructions(body.itinerary?.slice(0, 4000));
   const messages = await convertToModelMessages(body.messages, { tools, ignoreIncompleteToolCalls: true });
 
   // sessionId = id lộ trình (useChat dùng id của trip) → mọi lượt chat của một lộ trình chung một session
