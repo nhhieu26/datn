@@ -5,6 +5,7 @@ import {
   ProfilesSummaryCards,
   ProfilesTable,
 } from "@/features/provider/profiles";
+import { pickDefaultBusinessType } from "@/features/provider/active-service";
 import type { BusinessType } from "@/generated/prisma/client";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -25,11 +26,12 @@ export default async function ProviderProfilesPage({
   if (!session?.user?.id) redirect("/sign-in");
 
   const { type } = await searchParams;
-  const businessType = BUSINESS_TYPES.find((t) => t === type) ?? "tour";
+  const allProfiles = await providerProfileRepo.findAllByUserId(session.user.id);
+  const businessType =
+    BUSINESS_TYPES.find((t) => t === type) ??
+    pickDefaultBusinessType(allProfiles);
 
-  const profiles = (
-    await providerProfileRepo.findAllByUserId(session.user.id)
-  ).filter((p) => p.businessType === businessType);
+  const profiles = allProfiles.filter((p) => p.businessType === businessType);
 
   const summary = {
     total: profiles.length,

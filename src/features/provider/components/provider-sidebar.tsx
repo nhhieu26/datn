@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { SidebarAccountDropdown } from "@/shared/components/sidebar-account-dropdown";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { ACTIVE_SERVICE_STORAGE_KEY } from "../active-service";
 
 export const PROVIDER_SIDEBAR_ID = "hs-provider-sidebar";
 
@@ -88,7 +89,7 @@ const SERVICE_TYPES: {
   },
 ];
 
-const STORAGE_KEY = "provider-active-service";
+const STORAGE_KEY = ACTIVE_SERVICE_STORAGE_KEY;
 const SERVICE_SEGMENT = /^\/provider\/(?:(?:bookings|calendar|reviews)\/)?(tours|hotels|restaurants)(?:\/|$)/;
 
 const DASHBOARD_PATH = "/provider";
@@ -126,12 +127,12 @@ function switchHref(pathname: string, service: (typeof SERVICE_TYPES)[number]) {
   return section ? `/provider/${section}/${slug}` : `/provider/${slug}`;
 }
 
-function readStoredService(): ServiceKey {
+function readStoredService(): ServiceKey | null {
   try {
     const value = localStorage.getItem(STORAGE_KEY);
-    if (SERVICE_TYPES.some((s) => s.key === value)) return value as ServiceKey;
+    if (isServiceKey(value)) return value;
   } catch {}
-  return "tour";
+  return null;
 }
 
 function subscribeStorage(callback: () => void) {
@@ -139,13 +140,19 @@ function subscribeStorage(callback: () => void) {
   return () => window.removeEventListener("storage", callback);
 }
 
-function useActiveService(pathname: string): ServiceKey {
+// Không có loại dịch vụ trên URL → lựa chọn gần nhất (nếu đã có hồ sơ loại đó),
+// không thì loại mặc định theo hồ sơ của nhà cung cấp.
+function useActiveService(
+  pathname: string,
+  defaultService: ServiceKey,
+  profileServices: ServiceKey[],
+): ServiceKey {
   const typeParam = useSearchParams().get("type");
   const fromPath = getServiceFromPath(pathname, typeParam);
   const stored = useSyncExternalStore(
     subscribeStorage,
     readStoredService,
-    () => "tour" as ServiceKey,
+    () => null,
   );
 
   useEffect(() => {
@@ -155,7 +162,8 @@ function useActiveService(pathname: string): ServiceKey {
     } catch {}
   }, [fromPath]);
 
-  return fromPath ?? stored;
+  if (fromPath) return fromPath;
+  return stored && profileServices.includes(stored) ? stored : defaultService;
 }
 
 const dashboardItem: NavItem = {
@@ -270,12 +278,16 @@ function isActive(pathname: string, href: string) {
 
 export function ProviderSidebar({
   user,
+  defaultService,
+  profileServices,
 }: {
   user: { name?: string | null; email?: string | null };
+  defaultService: ServiceKey;
+  profileServices: ServiceKey[];
 }) {
   const pathname = usePathname();
   const name = user.name || user.email || "Đối tác";
-  const activeKey = useActiveService(pathname);
+  const activeKey = useActiveService(pathname, defaultService, profileServices);
   const activeService =
     SERVICE_TYPES.find((s) => s.key === activeKey) ?? SERVICE_TYPES[0];
   const navItems = buildNavItems(activeService);

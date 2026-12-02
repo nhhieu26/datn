@@ -6,15 +6,13 @@ import {
   getDashboardData,
   parseDashboardQuery,
 } from "@/features/provider/dashboard";
-import type { BusinessType } from "@/generated/prisma/client";
+import { pickDefaultBusinessType } from "@/features/provider/active-service";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "Roamly - Tổng quan | Kênh Đối tác",
 };
-
-const TYPE_ORDER: BusinessType[] = ["tour", "hotel", "restaurant"];
 
 export default async function ProviderPage({
   searchParams,
@@ -26,15 +24,12 @@ export default async function ProviderPage({
 
   const query = parseDashboardQuery(await searchParams);
 
-  // Không có ?type= → hồ sơ đã duyệt đầu tiên theo thứ tự tour → khách sạn → nhà hàng
-  let kind = query.type;
-  if (!kind) {
-    const profiles = await providerProfileRepo.findAllByUserId(session.user.id);
-    const approved = new Set(
-      profiles.filter((p) => p.approvalStatus === "approved").map((p) => p.businessType),
+  // Không có ?type= → loại dịch vụ mà nhà cung cấp có hồ sơ (ưu tiên hồ sơ đã duyệt)
+  const kind =
+    query.type ??
+    pickDefaultBusinessType(
+      await providerProfileRepo.findAllByUserId(session.user.id),
     );
-    kind = TYPE_ORDER.find((t) => approved.has(t)) ?? "tour";
-  }
 
   const profile = await providerProfileRepo.findApprovedByUserIdAndBusinessType(
     session.user.id,

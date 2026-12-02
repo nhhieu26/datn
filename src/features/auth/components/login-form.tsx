@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { PasswordEyeIcon } from "@/features/customer/components/password-eye-icon";
+import { clearStoredActiveService } from "@/features/provider/active-service";
 
 type AccountType = "customer" | "provider";
 
@@ -65,6 +66,7 @@ export function LoginForm() {
       callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
         ? callbackUrl
         : null;
+    if (accountType === "provider") clearStoredActiveService();
     router.push(
       accountType === "provider" ? "/provider" : (safeCallback ?? "/"),
     );
