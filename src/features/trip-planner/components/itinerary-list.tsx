@@ -29,6 +29,8 @@ function StopRow({ stop, number, active, onActivate, color, id }: {
       data-stop={id}
       onClick={onActivate}
       onKeyDown={(e) => e.key === "Enter" && onActivate()}
+      role="button"
+      tabIndex={0}
     >
       <span
         className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"

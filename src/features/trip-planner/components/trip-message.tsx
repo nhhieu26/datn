@@ -20,8 +20,11 @@ function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web";
 }
 
 /** Dòng trạng thái ngắn cho mỗi lần gọi tool (trừ findPlace: gộp ở FindPlaceStatus). */
-function ToolStatus({ part }: { part: Part }) {
+function ToolStatus({ part, live }: { part: Part; live: boolean }) {
   if ("state" in part && part.state === "output-error") return null;
+  // Message không còn chạy mà tool chưa có kết quả (bị dừng): không quay spinner
+  if (!live && (part.type === "tool-searchWeb" || part.type === "tool-arrangeTrip") && part.state !== "output-available")
+    return <Status icon="warn">Đã dừng</Status>;
 
   if (part.type === "tool-searchWeb") {
     const query = part.input?.query ?? "";
@@ -40,7 +43,7 @@ function ToolStatus({ part }: { part: Part }) {
       );
     }
     const out = part.output;
-    if (out.status === "needs_picks") return <Status icon="loading">Đã tìm quán ăn và chỗ ở, đang chọn...</Status>;
+    if (out.status === "needs_picks") return <Status icon="done">Đã tìm quán ăn và chỗ ở, đang chọn...</Status>;
     if (out.status === "error") return <Status icon="warn">{out.message}</Status>;
     return <Status icon="done">{`Đã tạo lộ trình ${out.itinerary.title}`}</Status>;
   }
@@ -58,17 +61,73 @@ function ToolStatus({ part }: { part: Part }) {
 }
 
 /** MỘT dòng trạng thái cho tất cả lần findPlace trong tin nhắn. */
-function FindPlaceStatus({ parts }: { parts: Part[] }) {
+function FindPlaceStatus({ parts, live }: { parts: Part[]; live: boolean }) {
   const calls = parts.filter((p) => p.type === "tool-findPlace" && p.state !== "output-error");
   if (calls.length === 0) return null;
   const finished = calls.filter((p) => p.state === "output-available");
+  if (finished.length < calls.length && !live) return <Status icon="warn">Đã dừng</Status>;
   if (finished.length < calls.length)
     return <Status icon="loading">{`Đang định vị địa điểm... (${finished.length}/${calls.length})`}</Status>;
   const ok = finished.filter((p) => p.type === "tool-findPlace" && p.state === "output-available" && p.output.status === "ok").length;
   return <Status icon="done">{`Đã tra ${ok} địa điểm trên Google Maps`}</Status>;
 }
 
-export function TripMessage({ message }: { message: TripChatMessage }) {
+/** Tối đa 3 nguồn từ searchWeb của message, ưu tiên khác domain; rỗng nếu text đã chứa link từ searchWeb. */
+function pickSources(message: TripChatMessage): { title: string; url: string }[] {
+  const results = message.parts.flatMap((p) =>
+    p.type === "tool-searchWeb" && p.state === "output-available" && p.output.status === "ok" ? p.output.results : [],
+  );
+  const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+  if (results.some((r) => r.url && text.includes(r.url))) return [];
+  const host = (u: string) => {
+    try {
+      return new URL(u).hostname;
+    } catch {
+      return u;
+    }
+  };
+  const valid = results.filter((r) => /^https?:\/\//.test(r.url));
+  const seen = new Set<string>();
+  const distinct = valid.filter((r) => !seen.has(host(r.url)) && seen.add(host(r.url)));
+  return [...distinct, ...valid.filter((r) => !distinct.includes(r))]
+    .filter((r, i, a) => a.findIndex((x) => x.url === r.url) === i)
+    .slice(0, 3)
+    .map((r) => ({ title: r.title || r.url, url: r.url }));
+}
+
+function Sources({ message }: { message: TripChatMessage }) {
+  const sources = pickSources(message);
+  if (!sources.length) return null;
+  return (
+    <div className="mt-2 rounded bg-white px-3 py-2 text-xs">
+      <p className="mb-1 font-semibold text-new-title">Nguồn tham khảo</p>
+      <ul className="space-y-0.5">
+        {sources.map((s) => (
+          <li key={s.url}>
+            <a
+              className="line-clamp-1 text-new-teal-cta hover:underline"
+              href={s.url}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {s.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function TripMessage({
+  message,
+  live = false,
+  showSources = false,
+}: {
+  message: TripChatMessage;
+  live?: boolean;
+  showSources?: boolean;
+}) {
   const isUser = message.role === "user";
   const firstFindPlace = message.parts.findIndex((p) => p.type === "tool-findPlace");
 
@@ -93,11 +152,12 @@ export function TripMessage({ message }: { message: TripChatMessage }) {
                 );
               }
               if (part.type === "tool-findPlace")
-                return i === firstFindPlace ? <FindPlaceStatus key={i} parts={message.parts} /> : null;
-              return <ToolStatus key={i} part={part} />;
+                return i === firstFindPlace ? <FindPlaceStatus key={i} live={live} parts={message.parts} /> : null;
+              return <ToolStatus key={i} live={live} part={part} />;
             })}
           </BubbleContent>
         </Bubble>
+        {showSources && !isUser && <Sources message={message} />}
       </MessageContent>
     </Message>
   );

@@ -60,6 +60,12 @@ export function saveTrip(trip: Trip) {
   writeAll(trips);
 }
 
+/** Cập nhật lộ trình đã có; bỏ qua nếu id đã bị xóa (vd tab khác xóa). */
+export function updateTrip(trip: Trip) {
+  if (!(trip.id in parseTrips(readTripsRaw()))) return;
+  saveTrip(trip);
+}
+
 export function deleteTrip(id: string) {
   const trips = parseTrips(readTripsRaw());
   delete trips[id];

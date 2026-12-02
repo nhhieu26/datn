@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { QuestionPanel } from "@/features/customer/chat/components/question-panel";
 import { PageBanner } from "@/features/customer/components/page-banner";
-import { saveTrip, takePendingPrompt, type Trip } from "../lib/storage";
+import { takePendingPrompt, type Trip, updateTrip } from "../lib/storage";
 import { useTrips } from "../lib/use-trips";
 import type { TripChatMessage } from "../server/tools";
 import type { Itinerary } from "../types";
@@ -45,7 +45,13 @@ function latestItinerary(messages: TripChatMessage[]): { itinerary: Itinerary; w
   return null;
 }
 
-const hasContent = (m: TripChatMessage) => m.parts.some((p) => p.type !== "text" || p.text);
+const hasContent = (m: TripChatMessage) =>
+  m.parts.some((p) => p.type !== "step-start" && p.type !== "reasoning" && (p.type !== "text" || p.text));
+
+/** Message cuối có arrangeTrip thành công (nơi hiện khối "Nguồn tham khảo"). */
+const sourcesMessageId = (messages: TripChatMessage[]) =>
+  messages.findLast((m) => m.parts.some((p) => p.type === "tool-arrangeTrip" && p.state === "output-available" && p.output.status === "ok"))
+    ?.id;
 
 export function TripPlannerPage({ id }: { id: string }) {
   // localStorage chỉ có ở trình duyệt: undefined = đang đọc, null = không có
@@ -92,6 +98,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
 
   const isBusy = status === "submitted" || status === "streaming";
   const lastMessage = messages.at(-1);
+  const sourcesId = sourcesMessageId(messages);
 
   const latest = useMemo(() => latestItinerary(messages), [messages]);
   const itinerary = latest?.itinerary ?? trip.itinerary;
@@ -100,7 +107,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   // Lưu vào localStorage khi AI trả lời xong hoặc lộ trình thay đổi
   useEffect(() => {
     if (isBusy) return;
-    saveTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, messages });
+    updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, messages });
   }, [isBusy, trip, itinerary, warnings, messages]);
 
   // Câu hỏi chuyển từ /chat → tự gửi một lần.
@@ -208,7 +215,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
                           messageId={message.id}
                           scrollAnchor={message.role === "user" || undefined}
                         >
-                          <TripMessage message={message} />
+                          <TripMessage live={isBusy && message.id === lastMessage?.id} message={message} showSources={message.id === sourcesId} />
                         </MessageScrollerItem>
                       ),
                     )}
