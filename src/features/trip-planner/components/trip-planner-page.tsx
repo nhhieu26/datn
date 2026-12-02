@@ -46,7 +46,13 @@ function latestItinerary(messages: TripChatMessage[]): { itinerary: Itinerary; w
 }
 
 const hasContent = (m: TripChatMessage) =>
-  m.parts.some((p) => p.type !== "step-start" && p.type !== "reasoning" && (p.type !== "text" || p.text));
+  m.parts.some((p) => {
+    if (p.type === "step-start" || p.type === "reasoning") return false;
+    if (p.type === "text") return Boolean(p.text);
+    if (p.type === "tool-searchWeb")
+      return p.state !== "output-error" && !(p.state === "output-available" && p.output.status === "error");
+    return true;
+  });
 
 /** Message cuối có arrangeTrip thành công (nơi hiện khối "Nguồn tham khảo"). */
 const sourcesMessageId = (messages: TripChatMessage[]) =>

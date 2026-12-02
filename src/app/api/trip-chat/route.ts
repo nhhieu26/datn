@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const tools = createTripTools();
   const session = await auth().catch(() => null);
   const instructions = tripInstructions();
-  const messages = await convertToModelMessages(body.messages, { tools });
+  const messages = await convertToModelMessages(body.messages, { tools, ignoreIncompleteToolCalls: true });
 
   // sessionId = id lộ trình (useChat dùng id của trip) → mọi lượt chat của một lộ trình chung một session
   const result = withTrace(

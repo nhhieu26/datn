@@ -59,7 +59,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
   unique.forEach((id, i) => {
     const g = fetched[i];
     if (g?.location) details.set(id, g);
-    else warnings.push(`Không tìm thấy địa điểm ${id}, đã bỏ.`);
+    else warnings.push("Không tìm thấy một địa điểm, đã bỏ.");
   });
 
   // 2. Phân loại
@@ -128,6 +128,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
   const anchorFor = (s: (typeof slotNames)[number]) => (s.type === "lunch" ? anchorOf[s.day].lunch : anchorOf[s.day].dinner);
   const sightIds = new Set(sights.map((p) => p.id));
   let results: PlaceCandidate[][];
+  const known = new Map<string, GPlace>(); // GPlace của ứng viên, lượt 2 dùng lại thay vì gọi placeDetails
   {
     const nearbyCache = new Map<string, Promise<GPlace[]>>();
     const nearby = (c: TripPlace, kind: "restaurant" | "lodging", radius: number) => {
@@ -146,7 +147,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
     const candidatesFor = async (type: "lunch" | "dinner" | "hotel", anchor: TripPlace): Promise<PlaceCandidate[]> => {
       const isHotel = type === "hotel";
       const pool = isHotel ? aiHotels : aiFood;
-            const minutesTo = (g: GPlace) => estimateMinutes(anchor, toTripPlace(g));
+      const minutesTo = (g: GPlace) => estimateMinutes(anchor, toTripPlace(g));
       const own = pool.filter((g) => minutesTo(g) <= AI_MAX_MIN).sort((a, b) => minutesTo(a) - minutesTo(b));
       const minReviews = isHotel ? 30 : 50;
       const radii = isHotel ? [5000, 15000] : [3000, 10000];
@@ -168,6 +169,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
         if (own.length + extra.length >= MIN_ENOUGH) break;
       }
       return [...own, ...extra].slice(0, MAX_CANDIDATES).map((g) => {
+        known.set(g.id, g);
         const km = haversineKm(anchor, { lat: g.location!.latitude, lng: g.location!.longitude });
         return { ...toCandidate(g), distanceKm: Math.round(km * 10) / 10, minutes: Math.round(minutesTo(g)) };
       });
@@ -201,36 +203,49 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
   const chosen = new Map<string, TripPlace>();
   const usedMeals = new Set(sights.map((p) => p.id));
   const initialIds = new Set(unique);
+  const accepted: { i: number; id: string }[] = [];
   for (const [i, s] of slotNames.entries()) {
     const id = picks.get(s.slot);
     const label = `Ngày ${s.day + 1}: `;
+    if (!results[i].length) {
+      // Ở lượt 1 (rơi xuống đây vì không slot nào có ứng viên) đã cảnh báo rồi
+      if (input.picks) warnings.push(`${label}không tìm được ứng viên cho ${mealName[s.type]}.`);
+      continue;
+    }
     if (!id) {
-      // Slot không có ứng viên đã được cảnh báo ở lượt 1
-      if (results[i].length) warnings.push(`${label}chưa chọn được ${mealName[s.type]}, đã bỏ.`);
+      warnings.push(`${label}chưa chọn được ${mealName[s.type]}, đã bỏ.`);
       continue;
     }
     if (!results[i].some((c) => c.placeId === id) && !initialIds.has(id)) {
-      warnings.push(`${label}${id} không nằm trong ứng viên của ${mealName[s.type]}, đã bỏ.`);
+      warnings.push("Một lựa chọn không nằm trong danh sách ứng viên, đã bỏ.");
       continue;
     }
     if (s.type !== "hotel" && usedMeals.has(id)) {
       warnings.push(`${label}quán bị trùng, bỏ ${mealName[s.type]}.`);
       continue;
     }
-    let g: GPlace | null | undefined = details.get(id);
-    if (!g) g = await deps.placeDetails(id).catch(() => null);
-    if (!g?.location) {
-      warnings.push(`${label}không lấy được thông tin ${mealName[s.type]}, đã bỏ.`);
-      continue;
-    }
     if (s.type !== "hotel") usedMeals.add(id);
+    accepted.push({ i, id });
+  }
+
+  // Lấy chi tiết các pick song song (ưu tiên GPlace đã có từ ứng viên/placeIds, cache maps lo phần còn lại)
+  const placesOfPicks = await Promise.all(
+    accepted.map(({ id }) => details.get(id) ?? known.get(id) ?? deps.placeDetails(id).catch(() => null)),
+  );
+  accepted.forEach(({ i }, k) => {
+    const s = slotNames[i];
+    const g = placesOfPicks[k];
+    if (!g?.location) {
+      warnings.push(`Ngày ${s.day + 1}: không lấy được thông tin ${mealName[s.type]}, đã bỏ.`);
+      return;
+    }
     const place = toTripPlace(g);
     if (s.type !== "hotel") {
       const min = Math.round(estimateMinutes(anchorFor(s), place));
       if (min > FAR_PICK_MIN) warnings.push(`${place.name} cách điểm trước bữa ${min} phút`);
     }
     chosen.set(s.slot, place);
-  }
+  });
 
   const days: TripDay[] = [];
   let prevHotel: TripPlace | null = null;

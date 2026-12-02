@@ -170,7 +170,10 @@ describe("buildTrip phase 2 (picks)", () => {
     const { deps } = mkDeps({ places: [...places, other], nearby: near });
     const r = await buildTrip({ ...input(["s1", "s2", "s3"]), picks: [{ slot: "d1-lunch", placeId: "stranger" }] }, deps);
     expect(ids(r)[0].some((s) => s.includes("stranger"))).toBe(false);
-    if (r.status === "ok") expect(r.warnings.some((w) => w.includes("stranger"))).toBe(true);
+    if (r.status === "ok") {
+      expect(r.warnings.some((w) => w.includes("không nằm trong danh sách ứng viên"))).toBe(true);
+      expect(r.warnings.some((w) => w.includes("stranger"))).toBe(false);
+    }
   });
 
   test("slot không có ứng viên chỉ cảnh báo một lần", async () => {
@@ -180,7 +183,13 @@ describe("buildTrip phase 2 (picks)", () => {
     expect(r.warnings.filter((w) => w.includes("bữa trưa")).length).toBe(1);
     const r2 = await buildTrip({ ...input(["s1"]), picks: [] }, deps);
     if (r2.status !== "ok") throw new Error(r2.status);
-    expect(r2.warnings.filter((w) => w.includes("bữa trưa")).length).toBe(0);
+    expect(r2.warnings.filter((w) => w.includes("bữa trưa")).length).toBe(1);
+  });
+
+  test("call 2 dùng lại GPlace nearby, không gọi placeDetails lại", async () => {
+    const { deps, calls } = mkDeps({ places, nearby: near });
+    await buildTrip({ ...input(["s1", "s2", "s3"]), picks: [{ slot: "d1-lunch", placeId: "nr0" }] }, deps);
+    expect(calls.details).not.toContain("nr0");
   });
 
   test("Routes lỗi vẫn ok kèm cảnh báo", async () => {
@@ -200,7 +209,8 @@ describe("buildTrip chung", () => {
     const r = await buildTrip({ ...input(["s1", "s1", "nope", "boom"]), picks: [] }, deps);
     expect(calls.details.filter((d) => d === "s1").length).toBe(1);
     if (r.status !== "ok") throw new Error(r.status);
-    expect(r.warnings.filter((w) => w.includes("nope") || w.includes("boom")).length).toBe(2);
+    expect(r.warnings.filter((w) => w.startsWith("Không tìm thấy một địa điểm")).length).toBe(2);
+    expect(r.warnings.some((w) => w.includes("nope") || w.includes("boom"))).toBe(false);
   });
 
   test("outlier 200 km bị bỏ kèm cảnh báo", async () => {

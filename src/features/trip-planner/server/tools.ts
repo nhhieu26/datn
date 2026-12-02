@@ -5,17 +5,19 @@ import type { FindPlaceResult, PlaceCandidate } from "../types";
 import { buildTrip } from "./build";
 import { createPlaceFinder } from "./find-place";
 
+const MAX_ARRANGE_CALLS = 4;
 const typeOf = (types: string[]) => types[0] ?? "";
 const rating = (r: number | null, n: number | null) => (r == null ? "chưa có đánh giá" : `${r} (${n ?? 0})`);
 
 const candidateLines = (cs: PlaceCandidate[]) =>
   cs.map(
     (c) =>
-      `${c.placeId} | ${c.name} | ${c.address} | ${rating(c.rating, c.reviews)}${c.distanceKm == null ? "" : ` | cách ${c.distanceKm} km`}`,
+      `${c.placeId} | ${c.name} | ${c.address} | ${typeOf(c.types)} | ${rating(c.rating, c.reviews)}${c.distanceKm == null ? "" : ` | cách ${c.distanceKm} km`}`,
   );
 
 export function createTripTools() {
   const findPlaceOnce = createPlaceFinder();
+  let arrangeCalls = 0;
   return {
     // Không có execute: client hiển thị câu hỏi và gửi câu trả lời qua addToolOutput
     askUser: tool({
@@ -77,6 +79,8 @@ export function createTripTools() {
           .describe("Lần 2: quán/chỗ ở đã chọn cho từng slot (vd d1-lunch), placeId lấy từ ứng viên needs_picks."),
       }),
       execute: async (input) => {
+        if (++arrangeCalls > MAX_ARRANGE_CALLS)
+          return { status: "error" as const, message: "Đã gọi arrangeTrip quá nhiều lần trong lượt này." };
         try {
           return await buildTrip(input);
         } catch (error) {

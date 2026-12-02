@@ -28,7 +28,12 @@ function StopRow({ stop, number, active, onActivate, color, id }: {
       className={`flex gap-3 rounded bg-white p-3 transition-shadow ${active ? "shadow-md ring-1 ring-new-teal-cta" : ""}`}
       data-stop={id}
       onClick={onActivate}
-      onKeyDown={(e) => e.key === "Enter" && onActivate()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          if (e.key === " ") e.preventDefault();
+          onActivate();
+        }
+      }}
       role="button"
       tabIndex={0}
     >

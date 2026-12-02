@@ -157,7 +157,7 @@ export function TripMessage({
             })}
           </BubbleContent>
         </Bubble>
-        {showSources && !isUser && <Sources message={message} />}
+        {showSources && !isUser && !live && <Sources message={message} />}
       </MessageContent>
     </Message>
   );

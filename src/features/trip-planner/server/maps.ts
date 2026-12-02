@@ -55,17 +55,49 @@ async function listPlaces(path: string, body: object): Promise<GPlace[]> {
   return ((await res.json()) as { places?: GPlace[] }).places ?? [];
 }
 
+// Cache TTL trong bộ nhớ: lượt 2 của arrangeTrip tính lại đúng các request của lượt 1.
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const CACHE_MAX = 500;
+const cache = new Map<string, { at: number; value: unknown }>();
+
+export const clearMapsCache = () => cache.clear();
+
+/** Chỉ cache kết quả thành công (lỗi throw và null không được cache). */
+async function cached<T>(key: string, load: () => Promise<T | null>): Promise<T | null> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as T;
+  cache.delete(key);
+  const value = await load();
+  if (value != null) {
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
+    cache.set(key, { at: Date.now(), value });
+  }
+  return value;
+}
+
 export const textSearch = (query: string, pageSize = 5): Promise<GPlace[]> =>
   listPlaces("places:searchText", { textQuery: query, regionCode: "VN", languageCode: "vi", pageSize });
 
-export async function placeDetails(id: string): Promise<GPlace | null> {
+export const placeDetails = (id: string): Promise<GPlace | null> =>
+  cached(`d|${id}`, () => fetchPlaceDetails(id));
+
+async function fetchPlaceDetails(id: string): Promise<GPlace | null> {
   const res = await call(`places/${encodeURIComponent(id)}?languageCode=vi`, FIELDS.join(","));
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`Google Places ${res.status}`);
   return (await res.json()) as GPlace;
 }
 
-export const searchNearby = (
+export const searchNearby = async (
+  center: { lat: number; lng: number },
+  kind: "restaurant" | "lodging",
+  radiusM: number,
+): Promise<GPlace[]> =>
+  (await cached(`n|${center.lat.toFixed(5)}|${center.lng.toFixed(5)}|${kind}|${radiusM}`, () =>
+    fetchNearby(center, kind, radiusM),
+  )) ?? [];
+
+const fetchNearby = (
   center: { lat: number; lng: number },
   kind: "restaurant" | "lodging",
   radiusM: number,
