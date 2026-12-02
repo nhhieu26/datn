@@ -14,6 +14,25 @@ export type PlaceContentInput = {
   facts: PlaceFacts;
 };
 
+const str = (max: number) => z.string().max(max);
+
+// Kiểm tra dữ liệu từ client trước khi đưa vào prompt (client không đáng tin)
+export const placeContentInputSchema = z.object({
+  kind: z.enum(["hotel", "restaurant"]),
+  name: str(200),
+  address: str(300),
+  rating: z.number().min(0).max(5).nullable(),
+  userRatingCount: z.number().int().min(0).nullable(),
+  description: str(2000).nullable(),
+  facts: z.object({
+    primaryType: str(100).nullable(),
+    types: z.array(str(60)).max(20),
+    priceLevel: str(100).nullable(),
+    attributes: z.array(str(60)).max(30),
+    reviews: z.array(str(500)).max(5),
+  }),
+});
+
 export type PlaceContentSuggestion = { description: string; tagIds: string[]; amenities: string[] };
 
 const MAX_DESCRIPTION_LENGTH = 2000;
@@ -41,8 +60,8 @@ Quy tắc:
 
 const KIND_LABEL: Record<PlaceContentKind, string> = { hotel: "khách sạn", restaurant: "nhà hàng" };
 
-// Xóa chuỗi thẻ đóng để dữ liệu từ Google không thoát khỏi khối <du_lieu_google>
-const clean = (s: string) => s.replaceAll("</du_lieu_google>", "").trim();
+// Bỏ mọi ký tự < và > để dữ liệu từ Google không thể tạo/đóng thẻ (kể cả thẻ lồng nhau, hoa thường, thừa khoảng trắng)
+const clean = (s: string) => s.replace(/[<>]/g, "").trim();
 
 export function buildPlaceContentPrompt(input: PlaceContentInput, tagNames: string[]): string {
   const { facts } = input;
