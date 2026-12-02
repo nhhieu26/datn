@@ -1,5 +1,5 @@
 // buildTrip: Place Details → lọc lạc chỗ → ma trận → planDays → (lượt 1) ứng viên quán/chỗ ở cho AI chọn
-// → (lượt 2) scheduleDay + computeLegs. Quán ăn và chỗ ở do AI chọn, code không tự chọn.
+// → (lượt 2) ma trận có cả quán/chỗ ở → scheduleDay + computeLegs. Quán ăn và chỗ ở do AI chọn, code không tự chọn.
 import { computeDurationMatrix, computeLegs, type Point } from "@/lib/google-routes";
 import type { BuildResult, Leg, Pick, PickSlot, PlaceCandidate, TripDay, TripPlace } from "../types";
 import {
@@ -301,6 +301,38 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
     chosen.set(s.slot, place);
   });
 
+  // Ma trận Routes thứ hai, có cả quán/chỗ ở đã chọn: giờ đi tới/rời quán là giờ thật, không phải chim bay.
+  // Mỗi ngày một ma trận (song song) để không vượt 25 điểm; điểm bị bỏ (dùng để lấp chiều) xếp sau, thiếu chỗ thì dùng ước lượng.
+  const dayDuration = await Promise.all(
+    plan.days.map(async (daySights, d): Promise<Duration> => {
+      const fixed = [
+        chosen.get(`d${d + 1}-lunch`),
+        chosen.get(`d${d + 1}-dinner`),
+        chosen.get(`d${d + 1}-hotel`),
+        d > 0 ? chosen.get(`d${d}-hotel`) : undefined,
+      ].filter((p): p is TripPlace => p != null);
+      if (!fixed.length) return duration;
+      const pts = [...new Map([...fixed, ...daySights, ...plan.dropped].map((p) => [p.id, p])).values()].slice(
+        0,
+        MAX_MATRIX_POINTS,
+      );
+      try {
+        const m = await deps.computeDurationMatrix(pts.map((p) => ({ lat: p.lat, lng: p.lng })), "car");
+        const at = new Map(pts.map((p, i) => [p.id, i]));
+        return (a, b) => {
+          const i = at.get(a.id);
+          const j = at.get(b.id);
+          const s = i != null && j != null ? m[i][j] : Infinity;
+          return Number.isFinite(s) ? s / 60 : duration(a, b);
+        };
+      } catch (e) {
+        console.error("buildTrip matrix (quán/chỗ ở):", e);
+        warnings.push(`Ngày ${d + 1}: không lấy được thời gian tới quán/chỗ ở thực tế, dùng ước lượng theo khoảng cách.`);
+        return duration;
+      }
+    }),
+  );
+
   const days: TripDay[] = [];
   let remaining = plan.dropped;
   let prevHotel: TripPlace | null = null;
@@ -315,7 +347,7 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       dinner: chosen.get(`d${d + 1}-dinner`) ?? null,
       hotel,
       startFrom: prevHotel,
-      duration,
+      duration: dayDuration[d],
     }, remaining);
     remaining = left;
     warnings.push(...w);

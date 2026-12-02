@@ -20,9 +20,11 @@ type Opts = {
   text?: GPlace[] | ((query: string, radiusM: number) => GPlace[]);
   routesFail?: boolean;
   travelS?: number;
+  /** Thời gian (giây) giữa hai điểm trong ma trận Routes; mặc định travelS. */
+  travel?: (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => number;
 };
-function mkDeps({ places, nearby = {}, text = [], routesFail, travelS = 600 }: Opts) {
-  const calls = { nearby: [] as string[], text: [] as string[], matrix: 0, legs: 0, details: [] as string[] };
+function mkDeps({ places, nearby = {}, text = [], routesFail, travelS = 600, travel }: Opts) {
+  const calls = { nearby: [] as string[], text: [] as string[], matrix: 0, matrixSizes: [] as number[], legs: 0, details: [] as string[] };
   const textAll = typeof text === "function" ? [] : text;
   const all = new Map([...places, ...(nearby.restaurant ?? []), ...(nearby.lodging ?? []), ...textAll].map((p) => [p.id, p]));
   const deps: BuildDeps = {
@@ -41,8 +43,9 @@ function mkDeps({ places, nearby = {}, text = [], routesFail, travelS = 600 }: O
     },
     computeDurationMatrix: async (pts) => {
       calls.matrix++;
+      calls.matrixSizes.push(pts.length);
       if (routesFail) throw new Error("routes");
-      return pts.map((_, i) => pts.map((_, j) => (i === j ? 0 : travelS)));
+      return pts.map((a, i) => pts.map((b, j) => (i === j ? 0 : travel ? travel(a, b) : travelS)));
     },
     computeLegs: async (pts) => {
       calls.legs++;
@@ -241,6 +244,43 @@ describe("buildTrip phase 2 (picks)", () => {
   });
 });
 
+describe("buildTrip lượt 2 dùng thời gian Routes cho quán/chỗ ở", () => {
+  // Quán đứng gần như cùng chỗ (chim bay ~0 phút) nhưng đường thật mất 2 giờ
+  const R = { lat: 10.0005, lng: 106 };
+  const isR = (p: { lat: number }) => p.lat === R.lat;
+  const travel = (a: { lat: number }, b: { lat: number }) => (isR(a) || isR(b) ? 7200 : 0);
+  const places = [sight("s1"), sight("s2"), sight("s3"), sight("s4")];
+  const near = { restaurant: [g("rr", R.lat, R.lng, ["restaurant"])] };
+
+  test("chặng tới/rời quán lấy từ ma trận Routes gồm cả quán, không dùng ước lượng chim bay", async () => {
+    const { deps, calls } = mkDeps({ places, nearby: near, travel });
+    const r = await buildTrip({ ...input(["s1", "s2", "s3", "s4"]), finalAttempt: true, picks: [{ slot: "d1-lunch", placeId: "rr" }] }, deps);
+    if (r.status !== "ok") throw new Error(r.status);
+    const stops = r.itinerary.days[0].stops;
+    const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+    const i = stops.findIndex((s) => s.slot === "lunch");
+    expect(i).toBeGreaterThan(0);
+    const prev = stops[i - 1];
+    expect(toMin(stops[i].time) - (toMin(prev.time) + prev.durationMin)).toBeGreaterThanOrEqual(120);
+    if (stops[i + 1]) expect(toMin(stops[i + 1].time) - (toMin(stops[i].time) + stops[i].durationMin)).toBeGreaterThanOrEqual(120);
+    // Lượt 2 gọi thêm ma trận có cả điểm tham quan và quán
+    expect(calls.matrixSizes.at(-1)).toBe(5);
+  });
+
+  test("ma trận lượt 2 lỗi → vẫn ok, dùng ước lượng và cảnh báo", async () => {
+    const { deps } = mkDeps({ places, nearby: near, travel });
+    let n = 0;
+    const base = deps.computeDurationMatrix;
+    deps.computeDurationMatrix = async (pts, mode) => {
+      if (n++ > 0) throw new Error("routes");
+      return base(pts, mode);
+    };
+    const r = await buildTrip({ ...input(["s1", "s2", "s3", "s4"]), finalAttempt: true, picks: [{ slot: "d1-lunch", placeId: "rr" }] }, deps);
+    expect(r.status).toBe("ok");
+    if (r.status === "ok") expect(r.warnings.some((w) => w.includes("ước lượng"))).toBe(true);
+  });
+});
+
 describe("buildTrip chung", () => {
   test("id trùng và id lạ", async () => {
     const { deps, calls } = mkDeps({ places: [sight("s1")] });
@@ -263,11 +303,12 @@ describe("buildTrip chung", () => {
     expect(await buildTrip(input(["a"]), deps)).toEqual({ status: "error", message: "Không có điểm tham quan nào hợp lệ" });
   });
 
-  test("hơn 25 điểm không gọi ma trận Routes", async () => {
-    const places = Array.from({ length: 26 }, (_, i) => sight(`p${i}`, 10 + i * 0.001));
+  test("hơn 25 điểm: không gọi ma trận chung, ma trận từng ngày không quá 25 điểm", async () => {
+    const places = Array.from({ length: 30 }, (_, i) => sight(`p${i}`, 10 + i * 0.001));
     const { deps, calls } = mkDeps({ places });
-    await buildTrip({ ...input(places.map((p) => p.id), 7), picks: [] }, deps);
-    expect(calls.matrix).toBe(0);
+    await buildTrip({ ...input(places.map((p) => p.id), 2), picks: [] }, deps);
+    expect(calls.matrixSizes.every((n) => n <= 25)).toBe(true);
+    expect(calls.matrixSizes).not.toContain(30);
   });
 });
 
