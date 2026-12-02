@@ -111,7 +111,7 @@ function permutations<T>(items: T[]): T[][] {
 }
 
 /** Thứ tự đi qua `visits` có tổng thời gian nhỏ nhất, từ `from` (nếu có) tới `to` (nếu có). */
-function bestOrder(visits: number[], from: number | null, to: number | null, cost: (a: number, b: number) => number) {
+export function bestOrder(visits: number[], from: number | null, to: number | null, cost: (a: number, b: number) => number) {
   const total = (order: number[]) => {
     let sum = from != null ? cost(from, order[0]) : 0;
     for (let i = 1; i < order.length; i++) sum += cost(order[i - 1], order[i]);
