@@ -81,3 +81,45 @@ describe("optimizeInputSchema", () => {
     expect(optimizeInputSchema.safeParse({ ...base, days: [{ stops: [stop] }], add: "x" }).success).toBe(false);
   });
 });
+
+describe("optimizeTrip (bổ sung)", () => {
+  const slotOf = (r: Awaited<ReturnType<typeof ok>>, id: string) =>
+    r.itinerary.days.flatMap((d) => d.stops).find((s) => s.place.id === id);
+
+  test("thêm nhà hàng vào bữa trống", async () => {
+    const days = [day(v("a"), v("b"))];
+    const r = await ok(optimizeTrip({ mode: "optimize", title: "T", days, add: "r1" }, mkDeps([gp("r1", ["restaurant"])])));
+    const s = slotOf(r, "r1");
+    expect(["lunch", "dinner"]).toContain(s?.slot);
+  });
+
+  test("thêm khách sạn chuyến 1 ngày báo lỗi", async () => {
+    const r = await optimizeTrip({ mode: "optimize", title: "T", days: [day(v("a"))], add: "h1" }, mkDeps([gp("h1", ["lodging"])]));
+    expect(r).toEqual({ status: "error", message: "Chuyến 1 ngày không cần chỗ nghỉ." });
+  });
+
+  test("từ chối địa điểm đã có", async () => {
+    const r = await optimizeTrip({ mode: "optimize", title: "T", days: [day(v("a"))], add: "a" }, mkDeps([gp("a", ["tourist_attraction"])]));
+    expect(r).toEqual({ status: "error", message: "Địa điểm đã có trong lộ trình." });
+  });
+
+  test("giữ điểm khóa đúng ngày khi chia lại", async () => {
+    const days = [day(v("a"), v("b")), day(v("c", true), v("d"))];
+    const r = await ok(optimizeTrip({ mode: "optimize", title: "T", days }, mkDeps()));
+    expect(r.itinerary.days[1].stops.some((s) => s.place.id === "c" && s.locked)).toBe(true);
+  });
+
+  test("điểm phụ 60 phút", async () => {
+    const days = [day(v("a"), { place: tp("e"), slot: "extra" })];
+    const r = await ok(optimizeTrip({ mode: "schedule", title: "T", days }, mkDeps()));
+    const s = slotOf(r, "e");
+    expect(s?.slot).toBe("extra");
+    expect(s?.durationMin).toBe(60);
+  });
+
+  test("cảnh báo quán xa", async () => {
+    const days = [day(v("a"), v("b"), { place: tp("far", 10.5, 106), slot: "lunch" })];
+    const r = await ok(optimizeTrip({ mode: "schedule", title: "T", days }, mkDeps()));
+    expect(r.warnings.some((w) => w.includes("far"))).toBe(true);
+  });
+});
