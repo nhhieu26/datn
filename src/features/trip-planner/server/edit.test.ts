@@ -154,6 +154,13 @@ describe("redistribute", () => {
     for (const p of r.parts) expect(p.sights.length).toBeLessThanOrEqual(5);
   });
 
+  test("redistribute cảnh báo khi ngày quá 5 điểm vì toàn điểm khóa", () => {
+    const six = cluster("a", 10, 6).map((p) => sight(p, true));
+    const r = redistribute([day({ sights: six }), day({ sights: [sight(mk("b1", 11, 106))] })], duration);
+    expect(r.parts[0].sights.length).toBe(6);
+    expect(r.warnings).toContain("Ngày 1 có hơn 5 điểm tham quan do điểm đã khóa.");
+  });
+
   test("redistribute giữ nguyên quán và khách sạn", () => {
     const [l, dn, h] = [mk("l"), mk("d"), mk("h")];
     const parts = [
