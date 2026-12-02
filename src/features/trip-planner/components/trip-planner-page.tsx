@@ -141,8 +141,8 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
     setItinerary(it);
     setWarnings(w);
   }, []);
-  // Task 6–7 truyền editor xuống timeline / bản đồ / chat
-  useItineraryEditor({ itinerary, warnings, onChange: handleEdit });
+  // Task 7 truyền editor xuống bản đồ / chat
+  const editor = useItineraryEditor({ itinerary, warnings, onChange: handleEdit });
 
   // Lần đầu có lộ trình → chuyển sang tab "Lộ trình" (mobile)
   const hadItinerary = useRef(Boolean(itinerary));
@@ -213,7 +213,10 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
         >
           <ItineraryTimeline
             activeKey={activeKey}
+            editor={editor}
             itinerary={itinerary}
+            // Task 7: sau khi chuyển tab, TripMap cần focus ô tìm kiếm (hiện mới chỉ chuyển tab)
+            onFillGap={() => setTab("map")}
             onActivate={(key) => {
               setActiveKey(key);
               if (key) setTab("map");
