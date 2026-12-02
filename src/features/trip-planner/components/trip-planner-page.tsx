@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { ArrowUpIcon, SparklesIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
@@ -16,7 +16,10 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { QuestionPanel } from "@/features/customer/chat/components/question-panel";
+import { canRemove, hasPlace, migrateTrip, pendingItinerary } from "../lib/edit-client";
+import { summarizeItinerary } from "../lib/format";
 import { takePendingPrompt, type Trip, updateTrip } from "../lib/storage";
+import { useItineraryEditor } from "../lib/use-itinerary-editor";
 import { useTrips } from "../lib/use-trips";
 import type { TripChatMessage } from "../server/tools";
 import type { Itinerary } from "../types";
@@ -38,18 +41,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 type Part = TripChatMessage["parts"][number];
-const NO_WARNINGS: string[] = [];
-
-/** Lần arrangeTrip thành công (status ok) gần nhất trong đoạn chat. */
-function latestItinerary(messages: TripChatMessage[]): { itinerary: Itinerary; warnings: string[] } | null {
-  for (const m of [...messages].reverse()) {
-    for (const p of [...m.parts].reverse()) {
-      if (p.type === "tool-arrangeTrip" && p.state === "output-available" && p.output.status === "ok")
-        return { itinerary: p.output.itinerary, warnings: p.output.warnings };
-    }
-  }
-  return null;
-}
 
 const hasContent = (m: TripChatMessage) =>
   m.parts.some((p) => {
@@ -64,6 +55,22 @@ const hasContent = (m: TripChatMessage) =>
 const sourcesMessageId = (messages: TripChatMessage[]) =>
   messages.findLast((m) => m.parts.some((p) => p.type === "tool-arrangeTrip" && p.state === "output-available" && p.output.status === "ok"))
     ?.id;
+
+function createTransport(getItinerary: () => Itinerary | null) {
+  return new DefaultChatTransport<TripChatMessage>({
+    api: "/api/trip-chat",
+    prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
+      body: {
+        ...body,
+        id,
+        messages,
+        trigger,
+        messageId,
+        itinerary: getItinerary() ? summarizeItinerary(getItinerary() as Itinerary) : undefined,
+      },
+    }),
+  });
+}
 
 export function TripPlannerPage({ id }: { id: string }) {
   // localStorage chỉ có ở trình duyệt: undefined = đang đọc, null = không có
@@ -91,13 +98,26 @@ export function TripPlannerPage({ id }: { id: string }) {
 }
 
 function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
-  const [trip] = useState(initialTrip);
+  const [trip] = useState(() => migrateTrip(initialTrip));
+  // Lộ trình là dữ liệu riêng (không suy ra từ chat) để sửa tay không bị lượt chat ghi đè
+  const [itinerary, setItinerary] = useState<Itinerary | null>(trip.itinerary);
+  const [warnings, setWarnings] = useState<string[]>(trip.warnings ?? []);
+  const [appliedCallId, setAppliedCallId] = useState<string | null>(trip.appliedCallId);
   const [input, setInput] = useState("");
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // Tab hiển thị trên mobile (<lg)
   const [tab, setTab] = useState<Tab>(initialTrip.itinerary ? "itinerary" : "chat");
-  const [transport] = useState(() => new DefaultChatTransport({ api: "/api/trip-chat" }));
+  // Tăng mỗi lần cần focus ô tìm kiếm trên bản đồ
+  const [focusSearchSignal, setFocusSearchSignal] = useState(0);
+  // Ref để mỗi request chat luôn mang bản tóm tắt lộ trình mới nhất
+  const itineraryRef = useRef(itinerary);
+  useEffect(() => {
+    itineraryRef.current = itinerary;
+  }, [itinerary]);
+  // Getter chỉ chạy lúc gửi request (không phải lúc render) nên đọc ref ở đây là an toàn
+  // eslint-disable-next-line react-hooks/refs
+  const [transport] = useState(() => createTransport(() => itineraryRef.current));
 
   const { messages, sendMessage, status, stop, error, regenerate, addToolOutput } = useChat<TripChatMessage>({
     id: initialTrip.id,
@@ -110,9 +130,31 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const lastMessage = messages.at(-1);
   const sourcesId = sourcesMessageId(messages);
 
-  const latest = useMemo(() => latestItinerary(messages), [messages]);
-  const itinerary = latest?.itinerary ?? trip.itinerary;
-  const warnings = latest?.warnings ?? trip.warnings ?? NO_WARNINGS;
+  // arrangeTrip mới (callId khác bản đã áp) thay lộ trình, kể cả khi người dùng đã sửa tay
+  // (đặt state ngay lúc render: cách React khuyến nghị để điều chỉnh state theo props/dữ liệu khác)
+  const next = pendingItinerary(messages, appliedCallId);
+  if (next) {
+    setItinerary(next.itinerary);
+    setWarnings(next.warnings);
+    setAppliedCallId(next.callId);
+    // Lộ trình mới: chỉ số điểm dừng/ngày đang chọn không còn đúng
+    setActiveKey(null);
+    setSelectedDay(null);
+  }
+
+  const handleEdit = useCallback((it: Itinerary, w: string[]) => {
+    setItinerary(it);
+    setWarnings(w);
+    // Chỉ số điểm dừng có thể đã lệch sau khi sửa → bỏ chọn
+    setActiveKey(null);
+  }, []);
+  const editor = useItineraryEditor({ itinerary, warnings, onChange: handleEdit });
+
+  const canRemoveActive = (() => {
+    if (!itinerary || !activeKey) return false;
+    const [di, si] = activeKey.split("-").map(Number);
+    return canRemove(itinerary, di, si);
+  })();
 
   // Lần đầu có lộ trình → chuyển sang tab "Lộ trình" (mobile)
   const hadItinerary = useRef(Boolean(itinerary));
@@ -121,11 +163,12 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
     hadItinerary.current = Boolean(itinerary);
   }, [itinerary]);
 
-  // Lưu vào localStorage khi AI trả lời xong hoặc lộ trình thay đổi
+  // Lộ trình lưu ngay khi đổi (kể cả lúc AI đang trả lời, để sửa tay không mất khi đóng tab); tin nhắn chờ AI trả lời xong
+  const savedMessages = useRef(trip.messages);
   useEffect(() => {
-    if (isBusy) return;
-    updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, messages });
-  }, [isBusy, trip, itinerary, warnings, messages]);
+    if (!isBusy) savedMessages.current = messages;
+    updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, appliedCallId, messages: savedMessages.current });
+  }, [isBusy, trip, itinerary, warnings, appliedCallId, messages]);
 
   // Câu hỏi chuyển từ /chat → tự gửi một lần.
   // Hoãn sang tick sau: StrictMode giả lập unmount sẽ gọi chat.stop() và hủy mất lượt gửi đầu tiên
@@ -183,7 +226,12 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
         >
           <ItineraryTimeline
             activeKey={activeKey}
+            editor={editor}
             itinerary={itinerary}
+            onFillGap={() => {
+              setTab("map");
+              setFocusSearchSignal((n) => n + 1);
+            }}
             onActivate={(key) => {
               setActiveKey(key);
               if (key) setTab("map");
@@ -199,7 +247,17 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
 
         {/* Cột giữa: bản đồ + tìm kiếm */}
         <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
-          <TripMap activeKey={activeKey} itinerary={itinerary} onSelect={setActiveKey} selectedDay={selectedDay} />
+          <TripMap
+            activeKey={activeKey}
+            busy={editor.busy}
+            canRemoveActive={canRemoveActive}
+            focusSearchSignal={focusSearchSignal}
+            itinerary={itinerary}
+            onAdd={editor.add}
+            onRemove={editor.remove}
+            onSelect={setActiveKey}
+            selectedDay={selectedDay}
+          />
         </div>
 
         {/* Cột phải: khung chat */}
@@ -243,7 +301,14 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
                           messageId={message.id}
                           scrollAnchor={message.role === "user" || undefined}
                         >
-                          <TripMessage live={isBusy && message.id === lastMessage?.id} message={message} showSources={message.id === sourcesId} />
+                          <TripMessage
+                            busy={editor.busy}
+                            isAdded={(placeId) => hasPlace(itinerary, placeId)}
+                            live={isBusy && message.id === lastMessage?.id}
+                            message={message}
+                            onAdd={itinerary ? editor.add : undefined}
+                            showSources={message.id === sourcesId}
+                          />
                         </MessageScrollerItem>
                       ),
                     )}

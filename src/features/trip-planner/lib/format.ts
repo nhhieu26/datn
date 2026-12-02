@@ -1,7 +1,8 @@
-import type { Leg, Slot } from "../types";
+import type { Itinerary, Leg, Slot } from "../types";
 
 export const SLOT_LABEL: Record<Slot, string> = {
   visit: "Tham quan",
+  extra: "Điểm phụ",
   lunch: "Ăn trưa",
   dinner: "Ăn tối",
   hotel: "Nghỉ đêm",
@@ -52,4 +53,26 @@ export const totalDistanceM = (legs: Leg[]) => legs.reduce((s, l) => s + (l?.dis
 export function photoUrl(photo: string | null): string | null {
   const m = photo?.match(/^places\/([^/]+)\/photos\/([^/]+)$/);
   return m ? `/api/place-photo/${m[1]}/${m[2]}` : null;
+}
+
+/** Tóm tắt lộ trình cho AI: "Ngày 1: A, B (trưa: X), C (tối: Y) (nghỉ: Z)". Khách sạn đầu ngày là của đêm trước nên bỏ. */
+export function summarizeItinerary(it: Itinerary): string {
+  return it.days
+    .map((d, i) => {
+      const items = d.stops
+        .filter((s, idx) => !(idx === 0 && s.slot === "hotel"))
+        .map((s) =>
+          s.slot === "lunch"
+            ? `(trưa: ${s.place.name})`
+            : s.slot === "dinner"
+              ? `(tối: ${s.place.name})`
+              : s.slot === "hotel"
+                ? `(nghỉ: ${s.place.name})`
+                : s.place.name,
+        );
+      // Nhãn bữa/nghỉ gắn liền điểm trước, điểm tham quan cách nhau ", "
+      const out = items.reduce((acc, t, k) => (k === 0 ? t : t.startsWith("(") ? `${acc} ${t}` : `${acc}, ${t}`), "");
+      return `Ngày ${i + 1}: ${out}`;
+    })
+    .join("\n");
 }

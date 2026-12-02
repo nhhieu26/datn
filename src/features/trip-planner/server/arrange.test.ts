@@ -79,6 +79,16 @@ describe("scheduleDay", () => {
   const dinner = mk("D");
   const hotel = mk("H");
 
+  test("scheduleDay xếp điểm phụ 60 phút với slot extra", () => {
+    const [a, b] = sights(2);
+    const r = scheduleDay({ ...base, duration: () => 0, sights: [a, b], extra: new Set([b.id]) });
+    expect(r.stops.map((s) => [s.place.id, s.slot, s.durationMin])).toEqual([
+      ["s1", "visit", 90],
+      ["s2", "extra", 60],
+    ]);
+    expect(r.visitEnd).toBe(480 + 90 + 60);
+  });
+
   test("1 ngày: 08:00 bắt đầu, trưa >= 11:00, tối >= 18:00, không hotel ở ngày cuối", () => {
     const r = scheduleDay({ ...base, sights: sights(3), lunch, dinner, hotel });
     expect(r.stops[0].time).toBe("08:00");

@@ -1,8 +1,9 @@
 "use client";
 
-import { XIcon } from "lucide-react";
+import { PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
+import { hasPlace } from "../lib/edit-client";
 import { dayColor, decodePolyline } from "../lib/format";
 import type { Itinerary } from "../types";
 
@@ -18,12 +19,25 @@ export function TripMap({
   selectedDay,
   activeKey,
   onSelect,
+  onAdd,
+  onRemove,
+  busy = false,
+  canRemoveActive = false,
+  focusSearchSignal = 0,
 }: {
   itinerary: Itinerary | null;
   /** null = tất cả các ngày */
   selectedDay: number | null;
   activeKey: string | null;
   onSelect: (key: string | null) => void;
+  /** Thêm địa điểm (từ ô tìm kiếm) vào lộ trình. */
+  onAdd: (placeId: string) => void;
+  onRemove: (di: number, si: number) => void;
+  /** Đang sửa lộ trình: vô hiệu các nút thêm/xóa. */
+  busy?: boolean;
+  canRemoveActive?: boolean;
+  /** Mỗi lần tăng giá trị này, ô tìm kiếm được focus (vd "Thêm quán" ở chỗ trống bữa ăn). */
+  focusSearchSignal?: number;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +50,8 @@ export function TripMap({
   const [placesReady, setPlacesReady] = useState(false);
   const [searchId, setSearchId] = useState<string | null>(null);
   const [prevActiveKey, setPrevActiveKey] = useState<string | null>(null);
+  // Địa điểm tìm kiếm vừa bấm "Thêm": khi đã vào lộ trình thì đóng thẻ chi tiết
+  const [pendingAdd, setPendingAdd] = useState<string | null>(null);
   const onSelectRef = useRef(onSelect);
 
   useEffect(() => {
@@ -151,6 +167,10 @@ export function TripMap({
     setPrevActiveKey(activeKey);
     if (activeKey) setSearchId(null);
   }
+  if (pendingAdd && hasPlace(itinerary, pendingAdd)) {
+    setPendingAdd(null);
+    if (searchId === pendingAdd) setSearchId(null);
+  }
   let detail: Detail | null = searchId ? { placeId: searchId, fromStop: false } : null;
   if (activeKey && itinerary) {
     const [di, si] = activeKey.split("-").map(Number);
@@ -178,6 +198,14 @@ export function TripMap({
       el.removeEventListener("focusin", onFocus);
     };
   }, [placesReady, map]);
+
+  // Focus ô tìm kiếm theo yêu cầu từ ngoài (component Places có thể không nhận focus() trực tiếp nên thử cả input bên trong)
+  useEffect(() => {
+    const el = searchRef.current;
+    if (!focusSearchSignal || !el || !placesReady) return;
+    el.focus();
+    el.shadowRoot?.querySelector<HTMLInputElement>("input")?.focus();
+  }, [focusSearchSignal, placesReady]);
 
   // Nạp chi tiết địa điểm; khi tải xong thì di chuyển bản đồ tới đó
   const placeId = detail?.placeId;
@@ -214,6 +242,10 @@ export function TripMap({
     };
   }, [placeId, isSearch, map]);
 
+  const stopPos = detail?.fromStop && activeKey ? activeKey.split("-").map(Number) : null;
+  const searchPlaceId = detail && !detail.fromStop ? detail.placeId : null;
+  const inItinerary = searchPlaceId ? hasPlace(itinerary, searchPlaceId) : false;
+
   function closeDetail() {
     setSearchId(null);
     onSelect(null);
@@ -249,6 +281,35 @@ export function TripMap({
                 <gmp-place-details-place-request ref={requestRef} />
                 <gmp-place-all-content />
               </gmp-place-details-compact>
+              {itinerary && searchPlaceId && (
+                <div className="border-t border-new-chip p-3">
+                  <button
+                    className="flex w-full items-center justify-center gap-1.5 rounded bg-new-teal-cta px-3 py-2 text-sm font-semibold text-white hover:bg-new-teal-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={busy || inItinerary}
+                    onClick={() => {
+                      setPendingAdd(searchPlaceId);
+                      onAdd(searchPlaceId);
+                    }}
+                    type="button"
+                  >
+                    {!inItinerary && <PlusIcon className="size-4" />}
+                    {inItinerary ? "Đã có trong lộ trình" : "Thêm vào lộ trình"}
+                  </button>
+                </div>
+              )}
+              {stopPos && (
+                <div className="border-t border-new-chip p-3">
+                  <button
+                    className="flex w-full items-center justify-center gap-1.5 rounded border border-red-200 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={busy || !canRemoveActive}
+                    onClick={() => onRemove(stopPos[0], stopPos[1])}
+                    type="button"
+                  >
+                    <Trash2Icon className="size-4" />
+                    Xóa khỏi lộ trình
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

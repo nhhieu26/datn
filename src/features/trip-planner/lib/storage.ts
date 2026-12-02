@@ -7,6 +7,8 @@ export type Trip = {
   title: string;
   itinerary: Itinerary | null;
   warnings: string[];
+  /** toolCallId của arrangeTrip đã áp vào `itinerary`; lộ trình AI mới (callId khác) mới được ghi đè. */
+  appliedCallId: string | null;
   messages: TripChatMessage[];
   createdAt: number;
   updatedAt: number;
@@ -79,6 +81,7 @@ export function createTrip(): Trip {
     title: "Lộ trình mới",
     itinerary: null,
     warnings: [],
+    appliedCallId: null,
     messages: [],
     createdAt: now,
     updatedAt: now,

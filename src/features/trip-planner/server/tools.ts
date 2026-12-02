@@ -1,11 +1,15 @@
 import { type InferUITools, tool, type UIDataTypes, type UIMessage } from "ai";
 import { z } from "zod";
 import { searchTavily } from "@/lib/tavily";
-import type { FindPlaceResult, PlaceCandidate } from "../types";
+import type { FindPlaceResult, PlaceCandidate, TripPlace } from "../types";
 import { buildTrip } from "./build";
+import { type Kind, classify } from "./classify";
 import { createPlaceFinder } from "./find-place";
+import { placeDetails, toTripPlace } from "./maps";
 
 const MAX_ARRANGE_CALLS = 4;
+
+export type SuggestedPlace = TripPlace & { kind: Kind };
 const typeOf = (types: string[]) => types[0] ?? "";
 const rating = (r: number | null, n: number | null) => (r == null ? "chưa có đánh giá" : `${r} (${n ?? 0})`);
 
@@ -60,6 +64,27 @@ export function createTripTools() {
               : output.status === "error"
                 ? "error: Google Maps lỗi (đã thử lại)"
                 : "not_found",
+      }),
+    }),
+
+    suggestPlaces: tool({
+      description:
+        "Hiện thẻ gợi ý địa điểm (tham quan, quán ăn, khách sạn) để người dùng tự bấm thêm vào lộ trình hiện có. Dùng placeId từ findPlace. Không dựng lại lộ trình.",
+      inputSchema: z.object({
+        placeIds: z.array(z.string()).min(1).max(8).describe("placeId từ findPlace."),
+        note: z.string().optional().describe("Ghi chú ngắn về lý do gợi ý."),
+      }),
+      execute: async ({ placeIds }): Promise<{ places: SuggestedPlace[] }> => {
+        const details = await Promise.all(
+          [...new Set(placeIds)].map((id) => placeDetails(id).then((g) => g, () => null)),
+        );
+        return {
+          places: details.flatMap((g) => (g ? [{ ...toTripPlace(g), kind: classify(g) }] : [])),
+        };
+      },
+      toModelOutput: ({ output }) => ({
+        type: "text",
+        value: `Đã hiện ${output.places.length} thẻ gợi ý: ${output.places.map((p) => p.name).join(", ")}`,
       }),
     }),
 

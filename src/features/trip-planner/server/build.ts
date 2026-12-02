@@ -6,12 +6,15 @@ import {
   dinnerAnchor,
   droppedWarning,
   estimateMinutes,
+  FAR_PICK_MIN,
   haversineKm,
   lunchAnchor,
   planDays,
   scheduleDayFilled,
   type Duration,
 } from "./arrange";
+import { classify } from "./classify";
+import { computeGaps } from "./edit";
 import { type GPlace, placeDetails, searchNearby, textSearchNear, toCandidate, toTripPlace } from "./maps";
 
 export type BuildDeps = {
@@ -34,13 +37,10 @@ const MAX_MATRIX_POINTS = 25;
 const MAX_CANDIDATES = 6;
 const MIN_ENOUGH = 3;
 const AI_MAX_MIN = 30;
-const FAR_PICK_MIN = 45;
 const TEXT_RADII = [
   { radius: 20000, minRating: 3.8, minReviews: 20 },
   { radius: 50000, minRating: 0, minReviews: 0 },
 ];
-const FOOD_TYPES = ["restaurant", "cafe", "food", "meal_takeaway", "bakery", "bar"];
-
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -48,14 +48,6 @@ const median = (xs: number[]) => {
 };
 const score = (g: GPlace) => (g.rating ?? 0) * Math.log10((g.userRatingCount ?? 0) + 1);
 const located = (g: GPlace) => Boolean(g.location);
-
-type Kind = "visit" | "food" | "hotel";
-const classify = (g: GPlace): Kind => {
-  const t = g.types ?? [];
-  if (t.includes("lodging")) return "hotel";
-  if (t.some((x) => FOOD_TYPES.includes(x)) && !t.includes("tourist_attraction")) return "food";
-  return "visit";
-};
 
 export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps): Promise<BuildResult> {
   const warnings: string[] = [];
@@ -361,7 +353,17 @@ export async function buildTrip(input: BuildInput, deps: BuildDeps = defaultDeps
       legs = stops.slice(1).map(() => null);
       warnings.push(`Ngày ${d + 1}: không tính được quãng đường thực tế.`);
     }
-    days.push({ start: "08:00", end: stops.at(-1)?.time ?? "08:00", stops, legs });
+    const gaps = computeGaps(
+      stops,
+      {
+        sights: stops.filter((s) => s.slot === "visit").map((s) => ({ place: s.place, extra: false, locked: false })),
+        lunch: chosen.get(`d${d + 1}-lunch`) ?? null,
+        dinner: chosen.get(`d${d + 1}-dinner`) ?? null,
+        hotel,
+      },
+      d === plan.days.length - 1,
+    );
+    days.push({ start: "08:00", end: stops.at(-1)?.time ?? "08:00", stops, legs, gaps });
   }
   if (remaining.length) warnings.push(droppedWarning(remaining));
   return { status: "ok", itinerary: { title: input.title, days }, warnings };
