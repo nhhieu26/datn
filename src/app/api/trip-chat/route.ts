@@ -10,7 +10,7 @@ import { after } from "next/server";
 import { TRIP_MODEL, tripInstructions } from "@/features/trip-planner/server/prompt";
 import { createTripTools } from "@/features/trip-planner/server/tools";
 import { auth } from "@/lib/auth";
-import { flushTelemetry, withTrace } from "@/lib/telemetry";
+import { flushTelemetry, reportError, withTrace } from "@/lib/telemetry";
 import { vertex } from "@/lib/vertex";
 
 export const maxDuration = 300;
@@ -39,6 +39,8 @@ export async function POST(req: Request) {
         stopWhen: isStepCount(20),
         messages,
         telemetry: { functionId: "trip-chat" },
+        // Lỗi stream (provider, mạng...) bị AI SDK giấu thành "An error occurred" ở client → log đủ chi tiết
+        onError: ({ error }) => reportError("trip-chat-error", error),
       }),
   );
 

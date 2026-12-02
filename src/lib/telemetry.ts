@@ -1,10 +1,11 @@
 // Giám sát AI (thời gian, tham số/kết quả tool, token) bằng OpenTelemetry → Langfuse.
 // Khởi tạo một lần trong src/instrumentation.ts; thiếu LANGFUSE_* key thì mọi hàm ở đây không làm gì.
 import { LangfuseSpanProcessor } from "@langfuse/otel";
-import { propagateAttributes } from "@langfuse/tracing";
+import { propagateAttributes, startObservation } from "@langfuse/tracing";
 import { LangfuseVercelAiSdkIntegration } from "@langfuse/vercel-ai-sdk";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 import { registerTelemetry } from "ai";
+import { describeError } from "./describe-error";
 
 // Bundle của instrumentation và của route có thể là hai bản module khác nhau → giữ processor trên globalThis
 const store = globalThis as typeof globalThis & { __langfuseProcessor?: LangfuseSpanProcessor };
@@ -48,4 +49,23 @@ export function withTrace<T>(attrs: TraceAttributes, fn: () => T): T {
     },
     fn,
   );
+}
+
+/**
+ * Ghi lỗi ra console (đủ status/body của provider) và tạo một event level ERROR trên Langfuse.
+ * Gọi bên trong `withTrace` (vd từ `onError` của streamText) để event mang cùng session/user/tag.
+ */
+export function reportError(name: string, error: unknown) {
+  const info = describeError(error);
+  console.error(`${name}:`, JSON.stringify(info));
+  if (!store.__langfuseProcessor) return;
+  try {
+    startObservation(
+      name,
+      { level: "ERROR", statusMessage: `${info.name}: ${info.message}`.slice(0, 500), metadata: { error: info } },
+      { asType: "event" },
+    );
+  } catch (e) {
+    console.error("reportError:", e);
+  }
 }
