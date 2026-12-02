@@ -11,12 +11,16 @@ const gp = (id: string, types: string[], lat = 10.01, lng = 106): GPlace => ({
   id, displayName: { text: id }, formattedAddress: `addr ${id}`, location: { latitude: lat, longitude: lng },
   rating: 4.5, userRatingCount: 500, types,
 });
-function mkDeps(places: GPlace[] = [], routesFail = false): OptimizeDeps {
+function mkDeps(
+  places: GPlace[] = [],
+  routesFail = false,
+  travel?: (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => number,
+): OptimizeDeps {
   return {
     placeDetails: async (id) => places.find((p) => p.id === id) ?? null,
     computeDurationMatrix: async (pts) => {
       if (routesFail) throw new Error("routes");
-      return pts.map((a, i) => pts.map((_, j) => (i === j ? 0 : 600)));
+      return pts.map((a, i) => pts.map((_, j) => (i === j ? 0 : travel ? travel(a, pts[j]) : 600)));
     },
     computeLegs: async (pts) => {
       if (routesFail) throw new Error("routes");
@@ -104,9 +108,16 @@ describe("optimizeTrip (bổ sung)", () => {
   });
 
   test("giữ điểm khóa đúng ngày khi chia lại", async () => {
-    const days = [day(v("a"), v("b")), day(v("c", true), v("d"))];
-    const r = await ok(optimizeTrip({ mode: "optimize", title: "T", days }, mkDeps()));
-    expect(r.itinerary.days[1].stops.some((s) => s.place.id === "c" && s.locked)).toBe(true);
+    // d sát a, b nhưng xa c; d khóa ở ngày 2 (vị trí 1) thì không được chuyển sang ngày 1
+    const near = (lat: number) => (lat < 10.1 ? 1 : 2);
+    const travel = (a: { lat: number }, b: { lat: number }) => (near(a.lat) === near(b.lat) ? 300 : 7200);
+    const at = (id: string, lat: number, locked = false) => ({ place: tp(id, lat), slot: "visit" as const, ...(locked ? { locked } : {}) });
+    const days = [day(at("a", 10), at("b", 10.001)), day(at("c", 10.5), at("d", 10.002, true))];
+    const r = await ok(optimizeTrip({ mode: "optimize", title: "T", days }, mkDeps([], false, travel)));
+    const ids = r.itinerary.days[1].stops.map((s) => s.place.id);
+    expect(ids).toContain("d");
+    expect(ids.indexOf("d")).toBe(1);
+    expect(r.itinerary.days[1].stops[1].locked).toBe(true);
   });
 
   test("điểm phụ 60 phút", async () => {
