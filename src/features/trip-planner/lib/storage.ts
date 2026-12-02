@@ -1,21 +1,19 @@
 // Lưu lộ trình trong localStorage của trình duyệt (không cần đăng nhập).
-import type { Itinerary, TravelMode } from "./itinerary";
-import type { TripChatMessage } from "./tools";
+import type { TripChatMessage } from "../server/tools";
+import type { Itinerary } from "../types";
 
 export type Trip = {
   id: string;
   title: string;
-  mode: TravelMode;
   itinerary: Itinerary | null;
+  warnings: string[];
   messages: TripChatMessage[];
-  /** toolCallId của lần setItinerary đã áp dụng, để không ghi đè các chỉnh sửa tay sau đó. */
-  appliedToolCallId?: string;
-  warnings?: string[];
   createdAt: number;
   updatedAt: number;
 };
 
-const TRIPS_KEY = "roamly:trips";
+// Key mới: lộ trình của phiên bản cũ ("roamly:trips") bị bỏ qua
+const TRIPS_KEY = "roamly-trips-v2";
 const PENDING_KEY = "roamly:trip-pending-prompt";
 const CHANGE_EVENT = "roamly:trips-change";
 
@@ -31,7 +29,7 @@ export function readTripsRaw(): string {
 export function parseTrips(raw: string): Record<string, Trip> {
   try {
     const data = raw ? (JSON.parse(raw) as unknown) : null;
-    return data && typeof data === "object" ? (data as Record<string, Trip>) : {};
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, Trip>) : {};
   } catch {
     return {};
   }
@@ -47,26 +45,29 @@ export function subscribeTrips(onChange: () => void) {
   };
 }
 
-const readAll = () => parseTrips(readTripsRaw());
-
-function writeAll(trips: Record<string, Trip>): boolean {
+function writeAll(trips: Record<string, Trip>) {
   try {
     localStorage.setItem(TRIPS_KEY, JSON.stringify(trips));
     window.dispatchEvent(new Event(CHANGE_EVENT));
-    return true;
   } catch {
-    return false;
+    // Hết dung lượng hoặc bị chặn: bỏ qua, lộ trình vẫn còn trong phiên hiện tại
   }
 }
 
-export function saveTrip(trip: Trip): boolean {
-  const trips = readAll();
+export function saveTrip(trip: Trip) {
+  const trips = parseTrips(readTripsRaw());
   trips[trip.id] = { ...trip, updatedAt: Date.now() };
-  return writeAll(trips);
+  writeAll(trips);
+}
+
+/** Cập nhật lộ trình đã có; bỏ qua nếu id đã bị xóa (vd tab khác xóa). */
+export function updateTrip(trip: Trip) {
+  if (!(trip.id in parseTrips(readTripsRaw()))) return;
+  saveTrip(trip);
 }
 
 export function deleteTrip(id: string) {
-  const trips = readAll();
+  const trips = parseTrips(readTripsRaw());
   delete trips[id];
   writeAll(trips);
 }
@@ -76,8 +77,8 @@ export function createTrip(): Trip {
   const trip: Trip = {
     id: crypto.randomUUID().slice(0, 8),
     title: "Lộ trình mới",
-    mode: "car",
     itinerary: null,
+    warnings: [],
     messages: [],
     createdAt: now,
     updatedAt: now,

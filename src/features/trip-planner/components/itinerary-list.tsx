@@ -1,276 +1,209 @@
 "use client";
 
-import {
-  BedDoubleIcon,
-  BikeIcon,
-  CarIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  FootprintsIcon,
-  LandmarkIcon,
-  MapIcon,
-  RouteIcon,
-  TrashIcon,
-  TriangleAlertIcon,
-  UtensilsIcon,
-} from "lucide-react";
+import { BedDoubleIcon, ExternalLinkIcon, LandmarkIcon, NavigationIcon, StarIcon, TriangleAlertIcon, UtensilsIcon } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
-import {
-  formatDuration,
-  formatKm,
-  googleDirectionsUrl,
-  googleDirectionsUrlsForDay,
-  MODE_LABEL,
-  SLOT_COLOR,
-  SLOT_LABEL,
-  totals,
-} from "@/features/trip-planner/lib/format";
-import { type Day, isMeal, type Leg, type Stop, type TravelMode } from "@/features/trip-planner/lib/itinerary";
+import type { Itinerary, Slot, Stop } from "../types";
+import { dayDirectionsUrl } from "../lib/directions";
+import { dayColor, formatKm, formatMinutes, photoUrl, SLOT_LABEL, totalDistanceM } from "../lib/format";
 
-const MODE_ICON = { car: CarIcon, motorbike: BikeIcon, walk: FootprintsIcon } as const;
+const SLOT_ICON: Record<Slot, typeof LandmarkIcon> = {
+  visit: LandmarkIcon,
+  lunch: UtensilsIcon,
+  dinner: UtensilsIcon,
+  hotel: BedDoubleIcon,
+};
 
-function SlotIcon({ stop }: { stop: Stop }) {
-  const Icon = stop.slot === "hotel" ? BedDoubleIcon : isMeal(stop.slot) ? UtensilsIcon : LandmarkIcon;
-  return <Icon className="size-3.5" />;
+function StopRow({ stop, number, active, onActivate, color, id }: {
+  stop: Stop;
+  number: number;
+  active: boolean;
+  onActivate: () => void;
+  color: string;
+  id: string;
+}) {
+  const p = stop.place;
+  const Icon = SLOT_ICON[stop.slot];
+  const photo = photoUrl(p.photo);
+  return (
+    <li
+      className={`flex gap-3 rounded bg-white p-3 transition-shadow ${active ? "shadow-md ring-1 ring-new-teal-cta" : ""}`}
+      data-stop={id}
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          if (e.key === " ") e.preventDefault();
+          onActivate();
+        }
+      }}
+      role="button"
+      tabIndex={0}
+    >
+      <span
+        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+        style={{ background: color }}
+      >
+        {number}
+      </span>
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="flex items-center gap-1.5 text-xs font-medium">
+          <span className="font-bold text-new-title">{stop.time}</span>
+          <Icon className="size-3.5 text-new-teal-cta" />
+          <span>{SLOT_LABEL[stop.slot]}</span>
+        </p>
+        <p className="mt-0.5 font-semibold text-new-title">{p.name}</p>
+        <p className="text-xs">{p.address}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          {p.rating != null && (
+            <span className="flex items-center gap-1">
+              <StarIcon className="size-3.5 fill-amber-400 text-amber-400" />
+              {p.rating.toFixed(1)}
+              {p.reviews != null && ` (${p.reviews.toLocaleString("vi-VN")})`}
+            </span>
+          )}
+          {p.mapsUrl && (
+            <a
+              className="flex items-center gap-1 font-semibold text-new-teal-cta hover:underline"
+              href={p.mapsUrl}
+              onClick={(e) => e.stopPropagation()}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Google Maps <ExternalLinkIcon className="size-3" />
+            </a>
+          )}
+        </p>
+      </div>
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img alt={p.name} className="size-16 shrink-0 rounded object-cover" height={64} loading="lazy" src={photo} width={64} />
+      )}
+    </li>
+  );
 }
 
 export function ItineraryList({
-  days,
+  itinerary,
+  warnings,
   selectedDay,
   onSelectDay,
-  mode,
-  onModeChange,
-  activeIndex,
+  activeKey,
   onActivate,
-  onRemove,
-  busy,
-  warnings,
 }: {
-  days: Day[];
-  selectedDay: number;
-  onSelectDay: (day: number) => void;
-  mode: TravelMode;
-  onModeChange: (mode: TravelMode) => void;
-  activeIndex: number | null;
-  onActivate: (index: number | null) => void;
-  onRemove: (index: number) => void;
-  busy: boolean;
+  itinerary: Itinerary;
   warnings: string[];
+  /** null = tất cả các ngày */
+  selectedDay: number | null;
+  onSelectDay: (day: number | null) => void;
+  activeKey: string | null;
+  onActivate: (key: string | null) => void;
 }) {
-  const day = days[selectedDay];
-  const listRef = useRef<HTMLOListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const { days } = itinerary;
 
   // Chọn pin trên bản đồ → cuộn tới điểm tương ứng
   useEffect(() => {
-    if (activeIndex == null) return;
-    listRef.current?.querySelector(`[data-stop="${activeIndex}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [activeIndex]);
-
-  const sum = day ? totals(day.legs) : null;
-  const mapsUrls = day ? googleDirectionsUrlsForDay(day.stops, mode) : [];
-  const ModeIcon = MODE_ICON[mode];
+    if (!activeKey) return;
+    listRef.current?.querySelector(`[data-stop="${activeKey}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activeKey]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-1 gap-1.5 overflow-x-auto">
-          {days.map((d, i) => (
-            <button
-              className={`shrink-0 rounded px-3 py-1.5 text-sm font-semibold transition-colors ${
-                i === selectedDay ? "bg-new-teal-cta text-white" : "bg-white text-new-title hover:text-new-teal-cta"
-              }`}
-              key={i}
-              onClick={() => onSelectDay(i)}
-              type="button"
-            >
-              Ngày {i + 1}
-              {d.date && <span className="ml-1 font-normal opacity-80">({d.date.slice(8, 10)}/{d.date.slice(5, 7)})</span>}
-            </button>
-          ))}
-        </div>
-        <label className="flex items-center gap-1.5 text-sm text-new-title">
-          <ModeIcon className="size-4 text-new-teal-cta" />
-          <select
-            aria-label="Phương tiện di chuyển"
-            className="rounded border border-new-input-border bg-white py-1 pr-7 pl-2 text-sm focus:border-new-teal focus:outline-none"
-            disabled={busy}
-            onChange={(e) => onModeChange(e.target.value as TravelMode)}
-            value={mode}
-          >
-            {(Object.keys(MODE_LABEL) as TravelMode[]).map((m) => (
-              <option key={m} value={m}>
-                {MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {day && sum && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-new-title">
-          <span className="flex items-center gap-1">
-            <ClockIcon className="size-3.5 text-new-teal-cta" /> {day.start}–{day.end}
-          </span>
-          <span className="flex items-center gap-1">
-            <RouteIcon className="size-3.5 text-new-teal-cta" /> {formatKm(sum.distanceM)} · di chuyển{" "}
-            {formatDuration(sum.durationMin)}
-          </span>
-          <span>{day.stops.length} điểm dừng</span>
-          {busy && <span className="text-new-teal-cta">Đang tính lại quãng đường...</span>}
-          {mapsUrls.length > 0 && (
-            <span className="ml-auto flex flex-wrap items-center gap-1.5">
-              {mapsUrls.map((url, i) => (
-                <a
-                  className="flex items-center gap-1 rounded border border-new-teal-cta px-2 py-1 font-semibold text-new-teal-cta transition-colors hover:bg-new-teal-cta hover:text-white"
-                  href={url}
-                  key={url}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  <MapIcon className="size-3.5" />
-                  {mapsUrls.length === 1 ? "Mở trên Google Maps" : `Google Maps (phần ${i + 1})`}
-                </a>
-              ))}
-            </span>
-          )}
-        </p>
-      )}
-
-      {warnings.length > 0 && (
-        <ul className="mt-2 space-y-1 rounded bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          {warnings.map((w) => (
-            <li className="flex gap-1.5" key={w}>
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-              {w}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <ol className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1" ref={listRef}>
-        {day?.stops.map((stop, i) => (
-          <Fragment key={`${stop.placeId}-${i}`}>
-            <StopItem
-              active={i === activeIndex}
-              index={i}
-              onActivate={onActivate}
-              onRemove={busy || day.stops.length <= 1 ? undefined : () => onRemove(i)}
-              stop={stop}
-            />
-            {i < day.stops.length - 1 && (
-              <LegRow from={stop} leg={day.legs[i]} mode={mode} to={day.stops[i + 1]} />
-            )}
-          </Fragment>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function StopItem({
-  stop,
-  index,
-  active,
-  onActivate,
-  onRemove,
-}: {
-  stop: Stop;
-  index: number;
-  active: boolean;
-  onActivate: (index: number | null) => void;
-  onRemove?: () => void;
-}) {
-  const p = stop.place;
-  const color = SLOT_COLOR[stop.slot];
-  return (
-    <li
-      className="flex gap-3"
-      data-stop={index}
-      onBlur={() => onActivate(null)}
-      onFocus={() => onActivate(index)}
-      onMouseEnter={() => onActivate(index)}
-      onMouseLeave={() => onActivate(null)}
-    >
-      <div className="flex w-12 shrink-0 flex-col items-center pt-2.5">
-        <span className="text-sm font-bold text-new-title">{stop.time}</span>
-        <span
-          className="mt-1 flex size-6 items-center justify-center rounded-full text-[11px] font-bold text-white"
-          style={{ backgroundColor: color }}
-        >
-          {index + 1}
-        </span>
-      </div>
-      <div
-        className={`group flex min-w-0 flex-1 gap-3 rounded border bg-white p-2.5 transition-all ${
-          active ? "border-new-teal-cta ring-1 ring-new-teal-cta/30" : "border-new-chip"
-        }`}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element -- ảnh proxy Google Places, kích thước nhỏ */}
-        <img alt="" className="size-16 shrink-0 rounded object-cover" src={p.image ?? "/image-notfound.png"} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color }}>
-            <SlotIcon stop={stop} />
-            {SLOT_LABEL[stop.slot]}
-            <span className="font-medium text-new-paragraph">· {formatDuration(stop.durationMin)}</span>
-          </div>
-          <a
-            className="mt-0.5 flex items-center gap-1 text-sm font-semibold text-new-title hover:text-new-teal-cta"
-            href={p.url}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <span className="truncate">{p.name}</span>
-            <ExternalLinkIcon className="size-3.5 shrink-0 text-new-placeholder" />
-          </a>
-          <p className="truncate text-xs">
-            {p.type}
-            {p.rating != null && p.reviewCount ? ` · ★ ${p.rating.toFixed(1)} (${p.reviewCount})` : ""}
-          </p>
-          {stop.note && <p className="mt-1 text-xs text-new-title">{stop.note}</p>}
-        </div>
-        {onRemove && (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 gap-1.5 overflow-x-auto">
+        {days.length > 1 && (
           <button
-            aria-label={`Xóa ${p.name} khỏi lộ trình`}
-            className="self-start rounded p-1 text-new-placeholder opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100 focus:opacity-100"
-            onClick={onRemove}
+            className={`shrink-0 rounded px-3 py-1.5 text-sm font-semibold transition-colors ${
+              selectedDay === null ? "bg-new-teal-cta text-white" : "bg-white text-new-title hover:text-new-teal-cta"
+            }`}
+            onClick={() => onSelectDay(null)}
             type="button"
           >
-            <TrashIcon className="size-4" />
+            Tất cả
           </button>
         )}
-      </div>
-    </li>
-  );
-}
-
-function LegRow({ from, to, leg, mode }: { from: Stop; to: Stop; leg?: Leg | null; mode: TravelMode }) {
-  const Icon = MODE_ICON[mode];
-  const samePlace = from.placeId === to.placeId;
-  return (
-    <li className="flex gap-3">
-      <div className="flex w-12 shrink-0 justify-center">
-        <span className="h-full min-h-8 w-0.5 bg-new-chip" />
-      </div>
-      <p className="flex items-center gap-1.5 py-2 text-xs font-medium text-new-paragraph">
-        <Icon className="size-3.5 text-new-teal-cta" />
-        {samePlace
-          ? "Cùng địa điểm"
-          : !leg
-            ? "Chưa tính được quãng đường"
-            : `${formatKm(leg.distanceM)} · ${formatDuration(leg.durationS / 60)}`}
-        {!samePlace && (
-          <a
-            aria-label={`Chỉ đường từ ${from.place.name} đến ${to.place.name} trên Google Maps`}
-            className="ml-1 flex items-center gap-0.5 font-semibold text-new-teal-cta hover:underline"
-            href={googleDirectionsUrl([from.place, to.place], mode)}
-            rel="noreferrer"
-            target="_blank"
+        {days.map((_, i) => (
+          <button
+            className={`shrink-0 rounded px-3 py-1.5 text-sm font-semibold transition-colors ${
+              selectedDay === i ? "bg-new-teal-cta text-white" : "bg-white text-new-title hover:text-new-teal-cta"
+            }`}
+            key={i}
+            onClick={() => onSelectDay(i)}
+            type="button"
           >
-            Chỉ đường
-            <ExternalLinkIcon className="size-3" />
-          </a>
+            Ngày {i + 1}
+          </button>
+        ))}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1" ref={listRef}>
+        {warnings.length > 0 && (
+          <div className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800" role="status">
+            <p className="mb-1 flex items-center gap-1.5 font-semibold">
+              <TriangleAlertIcon className="size-3.5" /> Lưu ý
+            </p>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
         )}
-      </p>
-    </li>
+
+        {days.map((day, di) => {
+          if (selectedDay !== null && selectedDay !== di) return null;
+          const directionsUrl = dayDirectionsUrl(day);
+          return (
+            <section key={di}>
+              <h3 className="mb-2 flex items-center justify-between gap-2 text-sm font-bold text-new-title">
+                <span>
+                  <span className="mr-2 inline-block size-2.5 rounded-full" style={{ background: dayColor(di) }} />
+                  Ngày {di + 1}
+                </span>
+                <span className="flex items-center gap-3 text-xs font-medium">
+                  <span>Tổng {formatKm(totalDistanceM(day.legs))}</span>
+                  {directionsUrl && (
+                    <a
+                      aria-label={`Mở chỉ đường ngày ${di + 1} trên Google Maps`}
+                      className="flex items-center gap-1 font-semibold text-new-teal-cta hover:underline"
+                      href={directionsUrl}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      <NavigationIcon className="size-3.5" /> Mở trên Google Maps
+                    </a>
+                  )}
+                </span>
+              </h3>
+              {day.stops.length === 0 ? (
+                <p className="rounded bg-white p-3 text-xs">Ngày này chưa có điểm dừng.</p>
+              ) : (
+                <ol className="space-y-1.5">
+                  {day.stops.map((stop, si) => {
+                    const leg = day.legs[si];
+                    const key = `${di}-${si}`;
+                    return (
+                      <Fragment key={key}>
+                        <StopRow
+                          active={activeKey === key}
+                          color={dayColor(di)}
+                          id={key}
+                          number={si + 1}
+                          onActivate={() => onActivate(key)}
+                          stop={stop}
+                        />
+                        {si < day.stops.length - 1 && (
+                          <li aria-hidden className="pl-1 text-center text-xs text-new-placeholder">
+                            {leg ? `↓ ${formatKm(leg.distanceM)} · ${formatMinutes(leg.durationS)}` : "↓ —"}
+                          </li>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
   );
 }

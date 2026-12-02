@@ -1,15 +1,13 @@
 "use client";
 
-import { CheckCircle2Icon, GlobeIcon, LoaderIcon, MapPinIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckCircle2Icon, GlobeIcon, LoaderIcon, TriangleAlertIcon } from "lucide-react";
 import Markdown from "react-markdown";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import { MARKDOWN_COMPONENTS } from "@/features/customer/chat/components/chat-message";
-import type { TripChatMessage } from "@/features/trip-planner/lib/tools";
+import type { TripChatMessage } from "../server/tools";
 
 type Part = TripChatMessage["parts"][number];
-
-const KIND_LABEL = { hotel: "khách sạn", restaurant: "nhà hàng", destination: "điểm tham quan" } as const;
 
 function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web"; children: React.ReactNode }) {
   const Icon = { loading: LoaderIcon, done: CheckCircle2Icon, warn: TriangleAlertIcon, web: GlobeIcon }[icon];
@@ -21,37 +19,33 @@ function Status({ icon, children }: { icon: "loading" | "done" | "warn" | "web";
   );
 }
 
-/** Dòng trạng thái ngắn cho mỗi lần gọi tool (đang tìm, đã tìm N nơi, đã cập nhật lộ trình...). */
-function ToolStatus({ part }: { part: Part }) {
-  if (part.type === "tool-searchPlaces" || part.type === "tool-searchWeb") {
-    const kind = part.input?.kind ? KIND_LABEL[part.input.kind] : "địa điểm";
-    const where = part.input?.location ?? "";
-    const web = part.type === "tool-searchWeb";
-    if (part.state !== "output-available") {
-      return <Status icon="loading">{web ? `Đang tìm trên web ${kind} ở ${where}...` : `Đang tìm ${kind} ở ${where}...`}</Status>;
-    }
-    const out = part.output;
-    if (out.status !== "ok") return null;
-    return (
-      <Status icon={web ? "web" : "done"}>
-        Tìm thấy {out.places.length} {kind} ở {out.area}
-        {web ? " (từ web)" : ""}
-      </Status>
-    );
+/** Dòng trạng thái ngắn cho mỗi lần gọi tool (trừ findPlace: gộp ở FindPlaceStatus). */
+function ToolStatus({ part, live }: { part: Part; live: boolean }) {
+  if ("state" in part && part.state === "output-error") return null;
+  // Message không còn chạy mà tool chưa có kết quả (bị dừng): không quay spinner
+  if (!live && (part.type === "tool-searchWeb" || part.type === "tool-arrangeTrip") && part.state !== "output-available")
+    return <Status icon="warn">Đã dừng</Status>;
+
+  if (part.type === "tool-searchWeb") {
+    const query = part.input?.query ?? "";
+    if (part.state !== "output-available") return <Status icon="web">{`Đang tìm trên web: "${query}"...`}</Status>;
+    if (part.output.status !== "ok") return null;
+    return <Status icon="web">{`Đã đọc ${part.output.results.length} nguồn cho "${query}"`}</Status>;
   }
 
-  if (part.type === "tool-setItinerary") {
-    if (part.state !== "output-available") return <Status icon="loading">Đang sắp xếp lộ trình và tính quãng đường...</Status>;
-    const out = part.output;
-    if (out.status === "ok") {
+  if (part.type === "tool-arrangeTrip") {
+    if (part.state !== "output-available") {
+      const hasPicks = "input" in part && !!part.input && "picks" in part.input && !!part.input.picks?.length;
       return (
-        <Status icon="done">
-          Đã cập nhật lộ trình <MapPinIcon className="inline size-3 text-new-teal-cta" /> {out.itinerary.title}
+        <Status icon="loading">
+          {hasPicks ? "Đang hoàn thiện lộ trình..." : "Đang sắp xếp lộ trình, tìm quán ăn và chỗ ở..."}
         </Status>
       );
     }
-    if (out.status === "invalid") return <Status icon="warn">Lộ trình chưa hợp lý, đang điều chỉnh...</Status>;
-    return null;
+    const out = part.output;
+    if (out.status === "needs_picks") return <Status icon="done">Đã tìm quán ăn và chỗ ở, đang chọn...</Status>;
+    if (out.status === "error") return <Status icon="warn">{out.message}</Status>;
+    return <Status icon="done">{`Đã tạo lộ trình ${out.itinerary.title}`}</Status>;
   }
 
   if (part.type === "tool-askUser" && part.state === "output-available") {
@@ -66,8 +60,76 @@ function ToolStatus({ part }: { part: Part }) {
   return null;
 }
 
-export function TripMessage({ message }: { message: TripChatMessage }) {
+/** MỘT dòng trạng thái cho tất cả lần findPlace trong tin nhắn. */
+function FindPlaceStatus({ parts, live }: { parts: Part[]; live: boolean }) {
+  const calls = parts.filter((p) => p.type === "tool-findPlace" && p.state !== "output-error");
+  if (calls.length === 0) return null;
+  const finished = calls.filter((p) => p.state === "output-available");
+  if (finished.length < calls.length && !live) return <Status icon="warn">Đã dừng</Status>;
+  if (finished.length < calls.length)
+    return <Status icon="loading">{`Đang định vị địa điểm... (${finished.length}/${calls.length})`}</Status>;
+  const ok = finished.filter((p) => p.type === "tool-findPlace" && p.state === "output-available" && p.output.status === "ok").length;
+  return <Status icon="done">{`Đã tra ${ok} địa điểm trên Google Maps`}</Status>;
+}
+
+/** Tối đa 3 nguồn từ searchWeb của message, ưu tiên khác domain; rỗng nếu text đã chứa link từ searchWeb. */
+function pickSources(message: TripChatMessage): { title: string; url: string }[] {
+  const results = message.parts.flatMap((p) =>
+    p.type === "tool-searchWeb" && p.state === "output-available" && p.output.status === "ok" ? p.output.results : [],
+  );
+  const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+  if (results.some((r) => r.url && text.includes(r.url))) return [];
+  const host = (u: string) => {
+    try {
+      return new URL(u).hostname;
+    } catch {
+      return u;
+    }
+  };
+  const valid = results.filter((r) => /^https?:\/\//.test(r.url));
+  const seen = new Set<string>();
+  const distinct = valid.filter((r) => !seen.has(host(r.url)) && seen.add(host(r.url)));
+  return [...distinct, ...valid.filter((r) => !distinct.includes(r))]
+    .filter((r, i, a) => a.findIndex((x) => x.url === r.url) === i)
+    .slice(0, 3)
+    .map((r) => ({ title: r.title || r.url, url: r.url }));
+}
+
+function Sources({ message }: { message: TripChatMessage }) {
+  const sources = pickSources(message);
+  if (!sources.length) return null;
+  return (
+    <div className="mt-2 rounded bg-white px-3 py-2 text-xs">
+      <p className="mb-1 font-semibold text-new-title">Nguồn tham khảo</p>
+      <ul className="space-y-0.5">
+        {sources.map((s) => (
+          <li key={s.url}>
+            <a
+              className="line-clamp-1 text-new-teal-cta hover:underline"
+              href={s.url}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {s.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function TripMessage({
+  message,
+  live = false,
+  showSources = false,
+}: {
+  message: TripChatMessage;
+  live?: boolean;
+  showSources?: boolean;
+}) {
   const isUser = message.role === "user";
+  const firstFindPlace = message.parts.findIndex((p) => p.type === "tool-findPlace");
 
   return (
     <Message align={isUser ? "end" : "start"}>
@@ -89,10 +151,13 @@ export function TripMessage({ message }: { message: TripChatMessage }) {
                   </Markdown>
                 );
               }
-              return <ToolStatus key={i} part={part} />;
+              if (part.type === "tool-findPlace")
+                return i === firstFindPlace ? <FindPlaceStatus key={i} live={live} parts={message.parts} /> : null;
+              return <ToolStatus key={i} live={live} part={part} />;
             })}
           </BubbleContent>
         </Bubble>
+        {showSources && !isUser && !live && <Sources message={message} />}
       </MessageContent>
     </Message>
   );
