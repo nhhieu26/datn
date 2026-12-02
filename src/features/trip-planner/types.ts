@@ -43,5 +43,6 @@ export type PlaceCandidate = {
 
 export type FindPlaceResult =
   | { status: "ok"; candidates: PlaceCandidate[] } // 1–8 ứng viên, đúng thứ tự Google trả
-  | { status: "not_found" } // Google không trả gì (hoặc lỗi)
+  | { status: "not_found" } // Google không trả ứng viên nào
+  | { status: "error"; message: string } // gọi API lỗi cả sau khi thử lại
   | { status: "limit"; message: string };

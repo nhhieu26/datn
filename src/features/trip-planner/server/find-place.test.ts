@@ -59,13 +59,34 @@ describe("createPlaceFinder", () => {
     expect(await createPlaceFinder()("A", "X")).toEqual({ status: "not_found" });
   });
 
-  test("fetch lỗi → not_found và log lỗi", async () => {
+  test("lỗi lần đầu → thử lại 1 lần, thành công thì trả ok", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    let n = 0;
+    mockFetch(() => (n++ === 0 ? new Response("quota", { status: 429 }) : json([g("a", "A")])));
+    const r = await createPlaceFinder()("A", "X");
+    expect(r.status === "ok" && r.candidates.map((c) => c.placeId)).toEqual(["a"]);
+    expect(calls.length).toBe(2);
+    spy.mockRestore();
+  });
+
+  test("lỗi cả 2 lần → error (không phải not_found) và log lỗi", async () => {
     const spy = spyOn(console, "error").mockImplementation(() => {});
     mockFetch(() => {
       throw new Error("boom");
     });
-    expect(await createPlaceFinder()("A", "X")).toEqual({ status: "not_found" });
+    const r = await createPlaceFinder()("A", "X");
+    expect(r).toEqual({ status: "error", message: "boom" });
+    expect(calls.length).toBe(2);
     expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  test("lần thử lại không tính vào giới hạn 30", async () => {
+    const spy = spyOn(console, "error").mockImplementation(() => {});
+    mockFetch(() => new Response("err", { status: 500 }));
+    const find = createPlaceFinder(1);
+    expect((await find("A", "X")).status).toBe("error");
+    expect((await find("B", "X")).status).toBe("limit");
     spy.mockRestore();
   });
 

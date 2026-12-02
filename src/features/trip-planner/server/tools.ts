@@ -57,7 +57,9 @@ export function createTripTools() {
                 .join("\n")
             : output.status === "limit"
               ? `limit: ${output.message}`
-              : "not_found",
+              : output.status === "error"
+                ? "error: Google Maps lỗi (đã thử lại)"
+                : "not_found",
       }),
     }),
 
