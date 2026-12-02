@@ -211,6 +211,9 @@ export type ScheduleInput = {
   duration: Duration;
   /** Id điểm tham quan xếp như điểm phụ: slot "extra", EXTRA_MIN phút. */
   extra?: Set<string>;
+  /** Số điểm tham quan đứng trước bữa trưa / tối do người dùng tự sắp; bỏ trống thì tự xếp (trưa gần 11:30, tối cuối ngày). */
+  lunchAt?: number;
+  dinnerAt?: number;
 };
 
 /** Kết quả xếp giờ một ngày; `visitEnd` = phút điểm tham quan cuối kết thúc (DAY_START nếu ngày không có điểm). */
@@ -263,14 +266,18 @@ export function scheduleDay(input: ScheduleInput): ScheduledDay {
     stops.push({ time: formatTime(DAY_START), slot: "hotel", durationMin: 0, place: startFrom });
   }
 
-  const k = lunch ? lunchIndex({ sights, startFrom, duration, extra }) : -1;
-  if (lunch && k === 0) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
+  const k = lunch ? (input.lunchAt ?? lunchIndex({ sights, startFrom, duration, extra })) : -1;
+  const kd = dinner ? (input.dinnerAt ?? sights.length) : -1;
+  const meals = (n: number) => {
+    if (lunch && k === n) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
+    if (dinner && kd === n) push(dinner, "dinner", MEAL_MIN, DINNER_EARLIEST);
+  };
+  meals(0);
   sights.forEach((s, i) => {
     push(s, extra?.has(s.id) ? "extra" : "visit", stayMin(s, extra));
     visitEnd = cursor;
-    if (lunch && k === i + 1) push(lunch, "lunch", MEAL_MIN, LUNCH_EARLIEST);
+    meals(i + 1);
   });
-  if (dinner) push(dinner, "dinner", MEAL_MIN, DINNER_EARLIEST);
   if (hotel && !isLastDay) push(hotel, "hotel", 0);
 
   if (endMin - DAY_START > MAX_DAY_MIN)

@@ -46,6 +46,18 @@ export function toParts(days: EditDay[]): DayParts[] {
   });
 }
 
+/** Số điểm tham quan đứng trước bữa trưa / tối theo đúng thứ tự người dùng đã sắp (undefined nếu ngày không có bữa đó). */
+export function mealPositions({ stops }: EditDay): { lunchAt?: number; dinnerAt?: number } {
+  const out: { lunchAt?: number; dinnerAt?: number } = {};
+  let n = 0;
+  for (const s of stops) {
+    if (s.slot === "visit" || s.slot === "extra") n++;
+    else if (s.slot === "lunch") out.lunchAt = n;
+    else if (s.slot === "dinner") out.dinnerAt = n;
+  }
+  return out;
+}
+
 const extraIds = (d: DayParts) =>
   new Set(d.sights.filter((s) => s.extra).map((s) => s.place.id));
 const placesOf = (d: DayParts) => d.sights.map((s) => s.place);

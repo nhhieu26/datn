@@ -56,6 +56,17 @@ describe("optimizeTrip", () => {
     expect(r.itinerary.days[0].stops[0].time).toBe("08:00");
   });
 
+  test("schedule giữ vị trí bữa ăn theo thứ tự người dùng kéo", async () => {
+    const meal = (id: string, slot: "lunch" | "dinner") => ({ place: tp(id), slot });
+    // Kéo "c" lên trước bữa trưa và cả bữa tối: không được tự xếp lại theo mốc 11:30 / cuối ngày
+    const days = [day(v("a"), v("c", true), meal("l", "lunch"), v("b"), meal("d", "dinner"), v("e"))];
+    const r = await ok(optimizeTrip({ mode: "schedule", title: "T", days }, mkDeps()));
+    expect(r.itinerary.days[0].stops.map((s) => s.place.id)).toEqual(["a", "c", "l", "b", "d", "e"]);
+    const before = [day(meal("l", "lunch"), v("a"), v("b"))];
+    const r2 = await ok(optimizeTrip({ mode: "schedule", title: "T", days: before }, mkDeps()));
+    expect(r2.itinerary.days[0].stops.map((s) => s.place.id)).toEqual(["l", "a", "b"]);
+  });
+
   test("giữ cờ locked trên stop", async () => {
     const r = await ok(optimizeTrip({ mode: "optimize", title: "T", days: [day(v("a", true), v("b"))] }, mkDeps()));
     const stops = r.itinerary.days[0].stops;

@@ -1,10 +1,10 @@
 // optimizeTrip: sửa lộ trình đã có (thêm địa điểm, tối ưu lại hoặc chỉ xếp lại giờ). Không tìm quán/khách sạn mới, chỉ dùng cái người dùng đã có.
 import { z } from "zod";
 import type { BuildResult, Leg, Stop, TripDay, TripPlace } from "../types";
-import { estimateMinutes, FAR_PICK_MIN, lunchAnchor, dinnerAnchor, scheduleDay, type Duration } from "./arrange";
+import { estimateMinutes, FAR_PICK_MIN, scheduleDay, type Duration } from "./arrange";
 import type { BuildDeps } from "./build";
 import { classify } from "./classify";
-import { addPlace, computeGaps, redistribute, toParts, type DayParts, type EditDay } from "./edit";
+import { addPlace, computeGaps, mealPositions, redistribute, toParts, type DayParts, type EditDay } from "./edit";
 import { placeDetails, toTripPlace } from "./maps";
 import { computeDurationMatrix, computeLegs } from "@/lib/google-routes";
 
@@ -128,6 +128,8 @@ export async function optimizeTrip(
       startFrom: prevHotel,
       duration,
       extra,
+      // Kéo-thả là quyết định của người dùng: giữ nguyên vị trí bữa ăn, không tự xếp lại theo giờ
+      ...(input.mode === "schedule" ? mealPositions(input.days[d]) : {}),
     });
     warnings.push(...scheduled.warnings);
     const lockedIds = new Set(part.sights.filter((s) => s.locked).map((s) => s.place.id));
@@ -142,17 +144,14 @@ export async function optimizeTrip(
       warnings.push(`Ngày ${d + 1}: không tính được quãng đường thực tế.`);
     }
 
-    // Quán xa điểm trước bữa
-    const base = { sights, startFrom: prevHotel, duration: estimateMinutes, extra };
-    const checks: [TripPlace | null, TripPlace | null][] = [
-      [part.lunch, part.lunch ? lunchAnchor(base) : null],
-      [part.dinner, part.dinner ? dinnerAnchor({ ...base, lunch: part.lunch }) : null],
-    ];
-    for (const [meal, anchor] of checks) {
-      if (!meal || !anchor) continue;
-      const min = Math.round(estimateMinutes(anchor, meal));
-      if (min > FAR_PICK_MIN) warnings.push(`${meal.name} cách điểm trước bữa ${min} phút`);
-    }
+    // Quán xa điểm trước bữa (bữa đầu ngày không có điểm trước thì so với điểm ngay sau)
+    stops.forEach((s, i) => {
+      if (s.slot !== "lunch" && s.slot !== "dinner") return;
+      const anchor = stops[i - 1] ?? stops[i + 1];
+      if (!anchor) return;
+      const min = Math.round(estimateMinutes(anchor.place, s.place));
+      if (min > FAR_PICK_MIN) warnings.push(`${s.place.name} cách điểm trước bữa ${min} phút`);
+    });
 
     days.push({
       start: "08:00",
