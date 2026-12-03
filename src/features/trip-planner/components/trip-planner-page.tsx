@@ -16,6 +16,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { QuestionPanel } from "@/features/customer/chat/components/question-panel";
+import { PageBanner } from "@/features/customer/components/page-banner";
 import { canRemove, hasPlace, migrateTrip, pendingItinerary } from "../lib/edit-client";
 import { summarizeItinerary } from "../lib/format";
 import { takePendingPrompt, type Trip, updateTrip } from "../lib/storage";
@@ -206,194 +207,203 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
     send(input);
   }
 
+  const title = itinerary?.title ?? trip.title;
+
   return (
-    <div className="flex h-[calc(100dvh-5rem)] flex-col overflow-hidden">
-      {/* Thanh tab (mobile) */}
-      <div className="flex shrink-0 border-b border-new-chip bg-white lg:hidden" role="tablist">
-        {TABS.map((t) => (
-          <button
-            aria-selected={tab === t.id}
-            className={`flex-1 border-b-2 py-2.5 text-sm font-semibold transition-colors ${
-              tab === t.id ? "border-new-teal-cta text-new-teal-cta" : "border-transparent text-new-title"
+    <>
+      <PageBanner
+        items={[{ label: "Trang chủ", href: "/" }, { label: "Lộ trình", href: "/trip-planner" }, { label: title }]}
+        title={title}
+      />
+      {/* Khung làm việc vẫn cao đúng một màn hình (trừ header): cuộn qua banner là bản đồ + chat vừa khít */}
+      <div className="flex h-[calc(100dvh-5rem)] flex-col overflow-hidden">
+        {/* Thanh tab (mobile) */}
+        <div className="flex shrink-0 border-b border-new-chip bg-white lg:hidden" role="tablist">
+          {TABS.map((t) => (
+            <button
+              aria-selected={tab === t.id}
+              className={`flex-1 border-b-2 py-2.5 text-sm font-semibold transition-colors ${
+                tab === t.id ? "border-new-teal-cta text-new-teal-cta" : "border-transparent text-new-title"
+              }`}
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              role="tab"
+              type="button"
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative min-h-0 flex-1 lg:flex">
+          {/* Cột trái: lộ trình dạng timeline */}
+          <div
+            className={`absolute inset-0 min-w-0 bg-white lg:static lg:inset-auto lg:visible lg:w-[360px] lg:shrink-0 lg:border-r lg:border-new-chip ${
+              tab === "itinerary" ? "" : "invisible"
             }`}
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            role="tab"
-            type="button"
           >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="relative min-h-0 flex-1 lg:flex">
-        {/* Cột trái: lộ trình dạng timeline */}
-        <div
-          className={`absolute inset-0 min-w-0 bg-white lg:static lg:inset-auto lg:visible lg:w-[360px] lg:shrink-0 lg:border-r lg:border-new-chip ${
-            tab === "itinerary" ? "" : "invisible"
-          }`}
-        >
-          <ItineraryTimeline
-            activeKey={activeKey}
-            editor={editor}
-            itinerary={itinerary}
-            onFillGap={() => {
-              setTab("map");
-              setFocusSearchSignal((n) => n + 1);
-            }}
-            onActivate={(key) => {
-              setActiveKey(key);
-              if (key) setTab("map");
-            }}
-            onSelectDay={(d) => {
-              setSelectedDay(d);
-              setActiveKey(null);
-            }}
-            selectedDay={itinerary && selectedDay !== null && selectedDay < itinerary.days.length ? selectedDay : null}
-            warnings={warnings}
-          />
-        </div>
-
-        {/* Cột giữa: bản đồ + tìm kiếm */}
-        <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
-          <TripMap
-            activeKey={activeKey}
-            busy={editor.busy}
-            canRemoveActive={canRemoveActive}
-            focusSearchSignal={focusSearchSignal}
-            itinerary={itinerary}
-            onAdd={editor.add}
-            onRemove={editor.remove}
-            onSelect={setActiveKey}
-            selectedDay={selectedDay}
-            showPlace={mapPlace}
-          />
-        </div>
-
-        {/* Cột phải: khung chat */}
-        <div
-          className={`absolute inset-0 flex min-w-0 flex-col bg-white p-4 lg:static lg:inset-auto lg:visible lg:w-[420px] lg:shrink-0 lg:border-l lg:border-new-chip ${
-            tab === "chat" ? "" : "invisible"
-          }`}
-        >
-          <div className="mb-3 flex shrink-0 items-center gap-2">
-            <SparklesIcon className="size-5 text-new-teal-cta" />
-            <h1 className="text-lg font-semibold text-new-title">Lập lộ trình cùng Roamly AI</h1>
+            <ItineraryTimeline
+              activeKey={activeKey}
+              editor={editor}
+              itinerary={itinerary}
+              onFillGap={() => {
+                setTab("map");
+                setFocusSearchSignal((n) => n + 1);
+              }}
+              onActivate={(key) => {
+                setActiveKey(key);
+                if (key) setTab("map");
+              }}
+              onSelectDay={(d) => {
+                setSelectedDay(d);
+                setActiveKey(null);
+              }}
+              selectedDay={itinerary && selectedDay !== null && selectedDay < itinerary.days.length ? selectedDay : null}
+              warnings={warnings}
+            />
           </div>
 
-        <div className="relative min-h-0 flex-1">
-          {messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-              <p className="text-base font-medium text-new-title">Bạn muốn đi đâu, trong bao lâu?</p>
-              <p className="max-w-xs text-sm">Mô tả chuyến đi, Roamly AI sẽ lập lộ trình cho bạn.</p>
-              <div className="mt-2 grid w-full max-w-sm gap-2">
-                {SUGGESTIONS.map((text) => (
+          {/* Cột giữa: bản đồ + tìm kiếm */}
+          <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
+            <TripMap
+              activeKey={activeKey}
+              busy={editor.busy}
+              canRemoveActive={canRemoveActive}
+              focusSearchSignal={focusSearchSignal}
+              itinerary={itinerary}
+              onAdd={editor.add}
+              onRemove={editor.remove}
+              onSelect={setActiveKey}
+              selectedDay={selectedDay}
+              showPlace={mapPlace}
+            />
+          </div>
+
+          {/* Cột phải: khung chat */}
+          <div
+            className={`absolute inset-0 flex min-w-0 flex-col bg-white p-4 lg:static lg:inset-auto lg:visible lg:w-[420px] lg:shrink-0 lg:border-l lg:border-new-chip ${
+              tab === "chat" ? "" : "invisible"
+            }`}
+          >
+            <div className="mb-3 flex shrink-0 items-center gap-2">
+              <SparklesIcon className="size-5 text-new-teal-cta" />
+              <h1 className="text-lg font-semibold text-new-title">Lập lộ trình cùng Roamly AI</h1>
+            </div>
+
+          <div className="relative min-h-0 flex-1">
+            {messages.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                <p className="text-base font-medium text-new-title">Bạn muốn đi đâu, trong bao lâu?</p>
+                <p className="max-w-xs text-sm">Mô tả chuyến đi, Roamly AI sẽ lập lộ trình cho bạn.</p>
+                <div className="mt-2 grid w-full max-w-sm gap-2">
+                  {SUGGESTIONS.map((text) => (
+                    <button
+                      className="rounded bg-new-section-bg px-4 py-2.5 text-left text-sm text-new-title transition-colors hover:text-new-teal-cta"
+                      key={text}
+                      onClick={() => send(text)}
+                      type="button"
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <MessageScrollerProvider autoScroll>
+                <MessageScroller className="-m-1">
+                  <MessageScrollerViewport>
+                    <MessageScrollerContent aria-busy={isBusy} className="gap-3 p-1">
+                      {messages.map((message) =>
+                        message.role === "assistant" && !hasContent(message) ? null : (
+                          <MessageScrollerItem
+                            key={message.id}
+                            messageId={message.id}
+                            scrollAnchor={message.role === "user" || undefined}
+                          >
+                            <TripMessage
+                              busy={editor.busy}
+                              isAdded={(placeId) => hasPlace(itinerary, placeId)}
+                              live={isBusy && message.id === lastMessage?.id}
+                              message={message}
+                              onAdd={itinerary ? editor.add : undefined}
+                              onShow={showOnMap}
+                              showSources={message.id === sourcesId}
+                            />
+                          </MessageScrollerItem>
+                        ),
+                      )}
+                      {showTyping && (
+                        <MessageScrollerItem messageId="typing">
+                          <TypingBubble />
+                        </MessageScrollerItem>
+                      )}
+                    </MessageScrollerContent>
+                  </MessageScrollerViewport>
+                  <MessageScrollerButton />
+                </MessageScroller>
+              </MessageScrollerProvider>
+            )}
+          </div>
+
+          {error && (
+            <div
+              className="mt-4 flex items-center justify-between gap-3 rounded bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+              role="alert"
+            >
+              <span>Đã có lỗi xảy ra. Vui lòng thử lại.</span>
+              <button className="font-bold underline" onClick={() => regenerate()} type="button">
+                Thử lại
+              </button>
+            </div>
+          )}
+
+          <div className="mt-4">
+            {pendingQuestion ? (
+              <QuestionPanel
+                key={pendingQuestion.toolCallId}
+                onAnswer={(answer) => addToolOutput({ tool: "askUser", toolCallId: pendingQuestion.toolCallId, output: answer })}
+                options={(pendingQuestion.input?.options ?? []).filter((o): o is string => o != null)}
+                question={pendingQuestion.input?.question}
+              />
+            ) : (
+              <form className="flex items-end gap-2.5" onSubmit={handleSubmit}>
+                <textarea
+                  aria-label="Nhập yêu cầu lộ trình"
+                  className="max-h-40 min-h-[49px] w-full resize-none rounded border border-new-input-border bg-white px-3.5 py-3 text-base text-new-title placeholder:text-new-placeholder focus:border-new-teal focus:outline-none focus:ring-1 focus:ring-new-teal"
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) handleSubmit(e);
+                  }}
+                  placeholder={itinerary ? "Ví dụ: Thêm một điểm tham quan..." : "Ví dụ: 2 ngày ở Ninh Bình, thích leo núi..."}
+                  rows={1}
+                  value={input}
+                />
+                {isBusy ? (
                   <button
-                    className="rounded bg-new-section-bg px-4 py-2.5 text-left text-sm text-new-title transition-colors hover:text-new-teal-cta"
-                    key={text}
-                    onClick={() => send(text)}
+                    aria-label="Dừng trả lời"
+                    className="flex size-[49px] shrink-0 items-center justify-center rounded bg-red-500 text-white hover:bg-red-600"
+                    onClick={() => stop()}
                     type="button"
                   >
-                    {text}
+                    <SquareIcon className="size-4 fill-current" />
                   </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <MessageScrollerProvider autoScroll>
-              <MessageScroller className="-m-1">
-                <MessageScrollerViewport>
-                  <MessageScrollerContent aria-busy={isBusy} className="gap-3 p-1">
-                    {messages.map((message) =>
-                      message.role === "assistant" && !hasContent(message) ? null : (
-                        <MessageScrollerItem
-                          key={message.id}
-                          messageId={message.id}
-                          scrollAnchor={message.role === "user" || undefined}
-                        >
-                          <TripMessage
-                            busy={editor.busy}
-                            isAdded={(placeId) => hasPlace(itinerary, placeId)}
-                            live={isBusy && message.id === lastMessage?.id}
-                            message={message}
-                            onAdd={itinerary ? editor.add : undefined}
-                            onShow={showOnMap}
-                            showSources={message.id === sourcesId}
-                          />
-                        </MessageScrollerItem>
-                      ),
-                    )}
-                    {showTyping && (
-                      <MessageScrollerItem messageId="typing">
-                        <TypingBubble />
-                      </MessageScrollerItem>
-                    )}
-                  </MessageScrollerContent>
-                </MessageScrollerViewport>
-                <MessageScrollerButton />
-              </MessageScroller>
-            </MessageScrollerProvider>
-          )}
-        </div>
-
-        {error && (
-          <div
-            className="mt-4 flex items-center justify-between gap-3 rounded bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
-            role="alert"
-          >
-            <span>Đã có lỗi xảy ra. Vui lòng thử lại.</span>
-            <button className="font-bold underline" onClick={() => regenerate()} type="button">
-              Thử lại
-            </button>
+                ) : (
+                  <button
+                    aria-label="Gửi tin nhắn"
+                    className="flex size-[49px] shrink-0 items-center justify-center rounded bg-new-teal-cta text-white hover:bg-new-teal-hover disabled:opacity-50"
+                    disabled={!input.trim()}
+                    type="submit"
+                  >
+                    <ArrowUpIcon className="size-5" />
+                  </button>
+                )}
+              </form>
+            )}
           </div>
-        )}
-
-        <div className="mt-4">
-          {pendingQuestion ? (
-            <QuestionPanel
-              key={pendingQuestion.toolCallId}
-              onAnswer={(answer) => addToolOutput({ tool: "askUser", toolCallId: pendingQuestion.toolCallId, output: answer })}
-              options={(pendingQuestion.input?.options ?? []).filter((o): o is string => o != null)}
-              question={pendingQuestion.input?.question}
-            />
-          ) : (
-            <form className="flex items-end gap-2.5" onSubmit={handleSubmit}>
-              <textarea
-                aria-label="Nhập yêu cầu lộ trình"
-                className="max-h-40 min-h-[49px] w-full resize-none rounded border border-new-input-border bg-white px-3.5 py-3 text-base text-new-title placeholder:text-new-placeholder focus:border-new-teal focus:outline-none focus:ring-1 focus:ring-new-teal"
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) handleSubmit(e);
-                }}
-                placeholder={itinerary ? "Ví dụ: Thêm một điểm tham quan..." : "Ví dụ: 2 ngày ở Ninh Bình, thích leo núi..."}
-                rows={1}
-                value={input}
-              />
-              {isBusy ? (
-                <button
-                  aria-label="Dừng trả lời"
-                  className="flex size-[49px] shrink-0 items-center justify-center rounded bg-red-500 text-white hover:bg-red-600"
-                  onClick={() => stop()}
-                  type="button"
-                >
-                  <SquareIcon className="size-4 fill-current" />
-                </button>
-              ) : (
-                <button
-                  aria-label="Gửi tin nhắn"
-                  className="flex size-[49px] shrink-0 items-center justify-center rounded bg-new-teal-cta text-white hover:bg-new-teal-hover disabled:opacity-50"
-                  disabled={!input.trim()}
-                  type="submit"
-                >
-                  <ArrowUpIcon className="size-5" />
-                </button>
-              )}
-            </form>
-          )}
+        </div>
         </div>
       </div>
-      </div>
-    </div>
+    </>
   );
 }
 
