@@ -22,10 +22,12 @@ const candidateLines = (cs: PlaceCandidate[]) =>
 export function createTripTools() {
   const findPlaceOnce = createPlaceFinder();
   let arrangeCalls = 0;
+  // Lượt đã hiện thẻ gợi ý = lượt tìm địa điểm → không cho dựng lại lộ trình trong cùng lượt
+  let suggested = false;
   return {
     // Không có execute: client hiển thị câu hỏi và gửi câu trả lời qua addToolOutput
     askUser: tool({
-      description: "Hỏi lại người dùng MỘT câu khi còn thiếu thông tin để lập lộ trình.",
+      description: "Hỏi lại người dùng MỘT câu khi còn thiếu thông tin (nơi đến, số ngày...).",
       inputSchema: z.object({
         question: z.string(),
         options: z.array(z.string()).min(2).max(4).describe("2-4 câu trả lời gợi ý."),
@@ -69,12 +71,13 @@ export function createTripTools() {
 
     suggestPlaces: tool({
       description:
-        "Hiện thẻ gợi ý địa điểm (tham quan, quán ăn, khách sạn) để người dùng tự bấm thêm vào lộ trình hiện có. Dùng placeId từ findPlace. Không dựng lại lộ trình.",
+        "Hiện thẻ gợi ý địa điểm (tham quan, quán ăn, khách sạn) khi người dùng hỏi tìm/gợi ý địa điểm, có hay chưa có lộ trình; người dùng tự bấm thêm vào lộ trình. Dùng placeId từ findPlace. Không dựng lại lộ trình.",
       inputSchema: z.object({
         placeIds: z.array(z.string()).min(1).max(8).describe("placeId từ findPlace."),
         note: z.string().optional().describe("Ghi chú ngắn về lý do gợi ý."),
       }),
       execute: async ({ placeIds }): Promise<{ places: SuggestedPlace[] }> => {
+        suggested = true;
         const details = await Promise.all(
           [...new Set(placeIds)].map((id) => placeDetails(id).then((g) => g, () => null)),
         );
@@ -106,6 +109,8 @@ export function createTripTools() {
           .describe("Lần 2: quán/chỗ ở đã chọn cho từng slot (vd d1-lunch), placeId lấy từ ứng viên needs_picks."),
       }),
       execute: async (input) => {
+        if (suggested)
+          return { status: "error" as const, message: "Lượt này là gợi ý địa điểm, không dựng lộ trình." };
         if (++arrangeCalls > MAX_ARRANGE_CALLS)
           return { status: "error" as const, message: "Đã gọi arrangeTrip quá nhiều lần trong lượt này." };
         try {

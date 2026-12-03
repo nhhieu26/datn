@@ -3,7 +3,7 @@
 import type { FindPlaceResult } from "../types";
 import { type GPlace, textSearch, toCandidate } from "./maps";
 
-const LIMIT_MESSAGE = "Đã tra đủ địa điểm. Gọi arrangeTrip ngay với các placeId đã chọn.";
+const LIMIT_MESSAGE = "Đã tra đủ địa điểm. Dừng gọi findPlace, dùng các placeId đã chọn cho bước tiếp theo.";
 const MAX_CANDIDATES = 8;
 
 /** Gọi Text Search, lỗi (mạng/timeout/HTTP) thì thử lại đúng 1 lần. */

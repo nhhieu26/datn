@@ -28,8 +28,13 @@ describe("tripInstructions", () => {
     expect(text.match(/<\/lo_trinh_hien_tai>/g)).toHaveLength(1);
   });
 
-  test("cho phép lập lộ trình đầu tiên khi chưa có lộ trình", () => {
-    expect(tripInstructions()).toContain("Chưa có lộ trình → làm theo quy trình trên.");
+  test("phân loại ý định trước: hỏi địa điểm thì gợi ý, không lập lộ trình", () => {
+    const text = tripInstructions();
+    expect(text).toContain("Bước 0");
+    expect(text).toContain("Luồng gợi ý");
+    expect(text).toContain("suggestPlaces");
+    expect(text).toContain("KHÔNG gọi arrangeTrip");
+    expect(text).not.toContain("gọi arrangeTrip ngay");
   });
 });
 

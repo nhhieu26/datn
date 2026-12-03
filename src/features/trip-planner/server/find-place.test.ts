@@ -96,7 +96,7 @@ describe("createPlaceFinder", () => {
     for (let i = 0; i < 30; i++) await find("A", "X");
     expect(calls.length).toBe(30);
     const r = await find("A", "X");
-    expect(r).toEqual({ status: "limit", message: "Đã tra đủ địa điểm. Gọi arrangeTrip ngay với các placeId đã chọn." });
+    expect(r).toEqual({ status: "limit", message: "Đã tra đủ địa điểm. Dừng gọi findPlace, dùng các placeId đã chọn cho bước tiếp theo." });
     expect(calls.length).toBe(30);
   });
 
