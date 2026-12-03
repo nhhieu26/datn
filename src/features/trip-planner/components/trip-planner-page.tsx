@@ -110,6 +110,8 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const [tab, setTab] = useState<Tab>(initialTrip.itinerary ? "itinerary" : "chat");
   // Tăng mỗi lần cần focus ô tìm kiếm trên bản đồ
   const [focusSearchSignal, setFocusSearchSignal] = useState(0);
+  // Địa điểm cần mở chi tiết trên bản đồ (bấm thẻ gợi ý trong chat)
+  const [mapPlace, setMapPlace] = useState<{ placeId: string } | null>(null);
   // Ref để mỗi request chat luôn mang bản tóm tắt lộ trình mới nhất
   const itineraryRef = useRef(itinerary);
   useEffect(() => {
@@ -186,6 +188,13 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
 
   const showTyping = isBusy && (!lastMessage || lastMessage.role === "user" || !hasContent(lastMessage));
 
+  function showOnMap(placeId: string) {
+    // Chi tiết điểm dừng được ưu tiên hơn kết quả tìm kiếm → bỏ chọn điểm dừng trước
+    setActiveKey(null);
+    setMapPlace({ placeId });
+    setTab("map");
+  }
+
   function send(text: string) {
     if (!text.trim() || isBusy) return;
     sendMessage({ text: text.trim() });
@@ -257,6 +266,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
             onRemove={editor.remove}
             onSelect={setActiveKey}
             selectedDay={selectedDay}
+            showPlace={mapPlace}
           />
         </div>
 
@@ -307,6 +317,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
                             live={isBusy && message.id === lastMessage?.id}
                             message={message}
                             onAdd={itinerary ? editor.add : undefined}
+                            onShow={showOnMap}
                             showSources={message.id === sourcesId}
                           />
                         </MessageScrollerItem>

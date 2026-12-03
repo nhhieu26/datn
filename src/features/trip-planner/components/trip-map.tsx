@@ -24,6 +24,7 @@ export function TripMap({
   busy = false,
   canRemoveActive = false,
   focusSearchSignal = 0,
+  showPlace = null,
 }: {
   itinerary: Itinerary | null;
   /** null = tất cả các ngày */
@@ -38,6 +39,8 @@ export function TripMap({
   canRemoveActive?: boolean;
   /** Mỗi lần tăng giá trị này, ô tìm kiếm được focus (vd "Thêm quán" ở chỗ trống bữa ăn). */
   focusSearchSignal?: number;
+  /** Mở chi tiết một địa điểm từ ngoài (vd bấm thẻ gợi ý). Mỗi lần bấm là một object mới để bấm lại cùng nơi vẫn mở. */
+  showPlace?: { placeId: string } | null;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function TripMap({
   const [placesReady, setPlacesReady] = useState(false);
   const [searchId, setSearchId] = useState<string | null>(null);
   const [prevActiveKey, setPrevActiveKey] = useState<string | null>(null);
+  const [prevShowPlace, setPrevShowPlace] = useState(showPlace);
   // Địa điểm tìm kiếm vừa bấm "Thêm": khi đã vào lộ trình thì đóng thẻ chi tiết
   const [pendingAdd, setPendingAdd] = useState<string | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -166,6 +170,11 @@ export function TripMap({
   if (activeKey !== prevActiveKey) {
     setPrevActiveKey(activeKey);
     if (activeKey) setSearchId(null);
+  }
+  // Bấm thẻ gợi ý → mở như một kết quả tìm kiếm (thẻ chi tiết, ghim đỏ, nút thêm)
+  if (showPlace !== prevShowPlace) {
+    setPrevShowPlace(showPlace);
+    if (showPlace) setSearchId(showPlace.placeId);
   }
   if (pendingAdd && hasPlace(itinerary, pendingAdd)) {
     setPendingAdd(null);

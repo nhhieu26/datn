@@ -63,26 +63,47 @@ function ToolStatus({ part, live }: { part: Part; live: boolean }) {
 
 const KIND_LABEL: Record<SuggestedPlace["kind"], string> = { visit: "Tham quan", food: "Ăn uống", hotel: "Chỗ nghỉ" };
 
-/** Lưới thẻ địa điểm AI gợi ý; `onAdd` undefined = chưa có lộ trình nên ẩn nút thêm. */
+/** Hàng thẻ địa điểm AI gợi ý (cuộn ngang); bấm thẻ → xem chi tiết trên bản đồ.
+ *  `onAdd` undefined = chưa có lộ trình nên ẩn nút thêm. */
 function SuggestedPlaces({
   places,
   onAdd,
+  onShow,
   isAdded,
   busy,
 }: {
   places: SuggestedPlace[];
   onAdd?: (placeId: string) => void;
+  onShow?: (placeId: string) => void;
   isAdded: (placeId: string) => boolean;
   busy: boolean;
 }) {
   if (places.length === 0) return null;
   return (
-    <div className="my-2 grid grid-cols-1 gap-2 first:mt-0 sm:grid-cols-2">
+    <div className="my-2 flex max-w-full min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto pb-2 first:mt-0">
       {places.map((p) => {
         const img = photoUrl(p.photo);
         const added = isAdded(p.id);
         return (
-          <div className="flex flex-col overflow-hidden rounded bg-white" key={p.id}>
+          <div
+            aria-label={onShow ? `Xem ${p.name} trên bản đồ` : undefined}
+            className={`flex w-44 shrink-0 snap-start flex-col overflow-hidden rounded bg-white ${
+              onShow ? "cursor-pointer transition-shadow hover:ring-1 hover:ring-new-teal-cta focus-visible:ring-2 focus-visible:ring-new-teal-cta focus-visible:outline-none" : ""
+            }`}
+            key={p.id}
+            onClick={onShow ? () => onShow(p.id) : undefined}
+            onKeyDown={
+              onShow
+                ? (e) => {
+                    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                    e.preventDefault();
+                    onShow(p.id);
+                  }
+                : undefined
+            }
+            role={onShow ? "button" : undefined}
+            tabIndex={onShow ? 0 : undefined}
+          >
             {img && (
               // eslint-disable-next-line @next/next/no-img-element
               <img alt={p.name} className="h-24 w-full object-cover" loading="lazy" src={img} />
@@ -104,7 +125,10 @@ function SuggestedPlaces({
                 <button
                   className="mt-auto flex items-center justify-center gap-1 rounded bg-new-teal-cta px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-new-teal-hover disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={busy || added}
-                  onClick={() => onAdd(p.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAdd(p.id);
+                  }}
                   type="button"
                 >
                   {!added && <PlusIcon className="size-3.5" />}
@@ -183,6 +207,7 @@ export function TripMessage({
   live = false,
   showSources = false,
   onAdd,
+  onShow,
   isAdded = () => false,
   busy = false,
 }: {
@@ -191,6 +216,8 @@ export function TripMessage({
   showSources?: boolean;
   /** Thêm địa điểm gợi ý vào lộ trình; bỏ trống khi chưa có lộ trình (ẩn nút). */
   onAdd?: (placeId: string) => void;
+  /** Bấm thẻ gợi ý → mở chi tiết địa điểm trên bản đồ. */
+  onShow?: (placeId: string) => void;
   isAdded?: (placeId: string) => boolean;
   busy?: boolean;
 }) {
@@ -231,7 +258,7 @@ export function TripMessage({
                       Đã dừng
                     </Status>
                   );
-                return <SuggestedPlaces busy={busy} isAdded={isAdded} key={i} onAdd={onAdd} places={part.output.places} />;
+                return <SuggestedPlaces busy={busy} isAdded={isAdded} key={i} onAdd={onAdd} onShow={onShow} places={part.output.places} />;
               }
               return <ToolStatus key={i} live={live} part={part} />;
             })}
