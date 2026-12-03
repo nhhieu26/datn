@@ -2,7 +2,15 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
-import { ArrowUpIcon, SparklesIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  SparklesIcon,
+  SquareIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -73,6 +81,36 @@ function createTransport(getItinerary: () => Itinerary | null) {
   });
 }
 
+/** Nút dính mép bản đồ để thu/mở cột bên cạnh (chỉ desktop; mobile dùng thanh tab). */
+function PanelToggle({
+  side,
+  open,
+  label,
+  onClick,
+}: {
+  side: "left" | "right";
+  open: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  const Icon =
+    side === "left" ? (open ? PanelLeftCloseIcon : PanelLeftOpenIcon) : open ? PanelRightCloseIcon : PanelRightOpenIcon;
+  return (
+    <button
+      aria-expanded={open}
+      aria-label={label}
+      className={`absolute top-1/2 z-20 hidden h-14 w-6 -translate-y-1/2 items-center justify-center border border-new-chip bg-white text-new-title shadow-md transition-colors hover:text-new-teal-cta lg:flex ${
+        side === "left" ? "left-0 rounded-r-md border-l-0" : "right-0 rounded-l-md border-r-0"
+      }`}
+      onClick={onClick}
+      title={label}
+      type="button"
+    >
+      <Icon className="size-4" />
+    </button>
+  );
+}
+
 export function TripPlannerPage({ id }: { id: string }) {
   // localStorage chỉ có ở trình duyệt: undefined = đang đọc, null = không có
   const trips = useTrips();
@@ -113,6 +151,9 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   const [focusSearchSignal, setFocusSearchSignal] = useState(0);
   // Địa điểm cần mở chi tiết trên bản đồ (bấm thẻ gợi ý trong chat)
   const [mapPlace, setMapPlace] = useState<{ placeId: string } | null>(null);
+  // Desktop (lg+): thu gọn cột lộ trình / khung chat để bản đồ rộng hơn
+  const [showTimeline, setShowTimeline] = useState(true);
+  const [showChat, setShowChat] = useState(true);
   // Ref để mỗi request chat luôn mang bản tóm tắt lộ trình mới nhất
   const itineraryRef = useRef(itinerary);
   useEffect(() => {
@@ -240,7 +281,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
           <div
             className={`absolute inset-0 min-w-0 bg-white lg:static lg:inset-auto lg:visible lg:w-[360px] lg:shrink-0 lg:border-r lg:border-new-chip ${
               tab === "itinerary" ? "" : "invisible"
-            }`}
+            } ${showTimeline ? "" : "lg:hidden"}`}
           >
             <ItineraryTimeline
               activeKey={activeKey}
@@ -264,7 +305,21 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
           </div>
 
           {/* Cột giữa: bản đồ + tìm kiếm */}
-          <div className={`absolute inset-0 min-w-0 lg:static lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}>
+          <div
+            className={`absolute inset-0 min-w-0 lg:relative lg:inset-auto lg:visible lg:flex-1 ${tab === "map" ? "" : "invisible"}`}
+          >
+            <PanelToggle
+              label={showTimeline ? "Thu gọn lộ trình" : "Mở lộ trình"}
+              onClick={() => setShowTimeline((v) => !v)}
+              open={showTimeline}
+              side="left"
+            />
+            <PanelToggle
+              label={showChat ? "Thu gọn khung chat" : "Mở khung chat"}
+              onClick={() => setShowChat((v) => !v)}
+              open={showChat}
+              side="right"
+            />
             <TripMap
               activeKey={activeKey}
               busy={editor.busy}
@@ -283,7 +338,7 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
           <div
             className={`absolute inset-0 flex min-w-0 flex-col bg-white p-4 lg:static lg:inset-auto lg:visible lg:w-[420px] lg:shrink-0 lg:border-l lg:border-new-chip ${
               tab === "chat" ? "" : "invisible"
-            }`}
+            } ${showChat ? "" : "lg:hidden"}`}
           >
             <div className="mb-3 flex shrink-0 items-center gap-2">
               <SparklesIcon className="size-5 text-new-teal-cta" />
