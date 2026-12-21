@@ -8,12 +8,15 @@ export function CompleteStep({
   contact,
   code,
   awaitingConfirmation = false,
+  invoiceHref,
 }: {
   summary: BookingSummary;
   contact: ContactValues;
   code: string;
   /** Đơn đặt bàn mới gửi, nhà hàng chưa xác nhận */
   awaitingConfirmation?: boolean;
+  /** Link hóa đơn (chỉ có khi đơn đã thanh toán) */
+  invoiceHref?: string;
 }) {
   const paid = summary.totalAmount != null;
   const rows = [
@@ -96,6 +99,15 @@ export function CompleteStep({
         >
           Xem lại dịch vụ
         </Link>
+        {invoiceHref ? (
+          <Link
+            className="mt-3 flex items-center justify-center gap-2 rounded border border-new-teal px-7 py-3.5 text-center font-bold text-new-teal transition-colors hover:bg-new-teal hover:text-white"
+            href={invoiceHref}
+          >
+            <span aria-hidden className="material-symbols-outlined">receipt_long</span>
+            Xem hóa đơn
+          </Link>
+        ) : null}
       </aside>
     </div>
   );
