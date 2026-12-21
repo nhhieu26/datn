@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { uploadArticleInlineImageAction } from "../actions";
+import { compressImage } from "@/shared/lib/compress-image";
 
 function ToolbarButton({
   label,
@@ -126,7 +127,7 @@ export function RichTextEditor({
     setUploading(true);
     setUploadError(null);
     const fd = new FormData();
-    fd.append("image", file);
+    fd.append("image", await compressImage(file));
     const result = await uploadArticleInlineImageAction(fd);
     setUploading(false);
     if (fileInputRef.current) fileInputRef.current.value = "";

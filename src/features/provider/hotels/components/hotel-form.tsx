@@ -30,6 +30,7 @@ import { mergeSuggestion } from "@/features/provider/place-content/merge";
 import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { HotelDetailPreview } from "./hotel-detail-preview";
 import { HotelIcon } from "./hotel-icon";
+import { compressImagesInFormData } from "@/shared/lib/compress-image";
 
 const INITIAL_ACTION_STATE = { status: "idle" as const };
 
@@ -503,9 +504,11 @@ export function HotelForm({
       });
     });
 
-    startTransition(() => {
-      formAction(fd);
-    });
+    void compressImagesInFormData(fd).then((body) =>
+      startTransition(() => {
+        formAction(body);
+      })
+    );
   };
 
   const isPreviewStep = currentStep === steps.length;

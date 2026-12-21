@@ -36,6 +36,7 @@ import { mergeSuggestion } from "@/features/provider/place-content/merge";
 import { usePlaceContent } from "@/features/provider/place-content/use-place-content";
 import { RestaurantDetailPreview } from "./restaurant-detail-preview";
 import { RestaurantIcon } from "./restaurant-icon";
+import { compressImagesInFormData } from "@/shared/lib/compress-image";
 
 const INITIAL_ACTION_STATE = { status: "idle" as const };
 
@@ -387,9 +388,11 @@ export function RestaurantForm({
       if (photo.kind === "new") fd.append("photos", photo.file);
     });
 
-    startTransition(() => {
-      formAction(fd);
-    });
+    void compressImagesInFormData(fd).then((body) =>
+      startTransition(() => {
+        formAction(body);
+      })
+    );
   };
 
   const isPreviewStep = currentStep === steps.length;

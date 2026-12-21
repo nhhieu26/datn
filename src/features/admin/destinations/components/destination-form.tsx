@@ -26,6 +26,7 @@ import {
 import { createDestinationAction, updateDestinationAction } from "../actions";
 import { DestinationDetailPreview } from "./destination-detail-preview";
 import { DestinationIcon } from "./destination-icon";
+import { compressImagesInFormData } from "@/shared/lib/compress-image";
 
 const INITIAL_ACTION_STATE = { status: "idle" as const };
 
@@ -248,9 +249,11 @@ export function DestinationForm({
       if (photo.kind === "new") fd.append("photos", photo.file);
     });
 
-    startTransition(() => {
-      formAction(fd);
-    });
+    void compressImagesInFormData(fd).then((body) =>
+      startTransition(() => {
+        formAction(body);
+      })
+    );
   };
 
   const isPreviewStep = currentStep === steps.length;

@@ -15,6 +15,7 @@ import {
   type CreateProfileActionState,
 } from "../actions";
 import { ProfileIcon, type ProfileIconName } from "./profile-icon";
+import { compressImage } from "@/shared/lib/compress-image";
 
 const MAX_DESCRIPTION_LENGTH = 1000;
 
@@ -544,11 +545,19 @@ export function ProfileForm({
                         accept="image/png,image/jpeg"
                         className="hidden"
                         name="logo"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
+                        onChange={async (event) => {
+                          const input = event.currentTarget;
+                          const file = input.files?.[0];
                           if (file) {
                             setLogoPreview(URL.createObjectURL(file));
                             setRemoveLogo(false);
+                            // Nén logo lớn để không vượt giới hạn 4.5MB request của Vercel.
+                            const small = await compressImage(file);
+                            if (small !== file && input.files?.[0] === file) {
+                              const dt = new DataTransfer();
+                              dt.items.add(small);
+                              input.files = dt.files;
+                            }
                           }
                         }}
                         ref={fileInputRef}

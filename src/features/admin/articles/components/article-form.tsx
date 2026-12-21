@@ -38,6 +38,7 @@ import {
   textareaClass,
 } from "./styles";
 import { RichTextEditor } from "./rich-text-editor";
+import { compressImagesInFormData } from "@/shared/lib/compress-image";
 
 export type ArticleFormValues = {
   title: string;
@@ -185,7 +186,9 @@ export function ArticleForm({
     fd.append("provinceId", form.provinceId);
     fd.append("tagIds", JSON.stringify(form.tagIds));
     if (newCover) fd.append("cover", newCover.file);
-    startTransition(() => formAction(fd));
+    void compressImagesInFormData(fd).then((body) =>
+      startTransition(() => formAction(body))
+    );
   };
 
   const pendingErrors = Object.entries(

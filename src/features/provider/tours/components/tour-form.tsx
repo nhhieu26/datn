@@ -22,6 +22,7 @@ import type { TourStop } from "@/entities/tour/schema";
 import { TourDetailPreview } from "./tour-detail-preview";
 import { TourStopPicker } from "./tour-stop-picker";
 import { TourIcon } from "./tour-icon";
+import { compressImagesInFormData } from "@/shared/lib/compress-image";
 
 const INITIAL_ACTION_STATE = { status: "idle" as const };
 
@@ -275,9 +276,11 @@ export function TourForm({
       if (photo.kind === "new") fd.append("photos", photo.file);
     });
 
-    startTransition(() => {
-      formAction(fd);
-    });
+    void compressImagesInFormData(fd).then((body) =>
+      startTransition(() => {
+        formAction(body);
+      })
+    );
   };
 
   const addItineraryDay = () =>
