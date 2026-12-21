@@ -47,7 +47,9 @@ export async function GET(request: NextRequest) {
 
   if (payment.status === "pending") {
     const held = await repo.markPaymentProcessing(payment.id, booking.id);
-    if (!held) {
+    // Request return khác (reload/double redirect) đã nhận payment → không đánh failed.
+    if (held === "taken") return done();
+    if (held === "not_held") {
       await repo.markPaymentFailed(
         payment.id,
         "Hết thời gian giữ chỗ trước khi thanh toán hoàn tất"

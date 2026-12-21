@@ -206,8 +206,10 @@ export function findPaymentByOrderId(gatewayOrderId: string) {
 }
 
 /**
- * Khóa booking và chuyển payment pending → processing, chỉ khi booking còn được giữ chỗ.
- * Trả false nếu booking đã hết hạn / đã thanh toán → không được capture.
+ * Khóa booking và chuyển payment pending → processing, chỉ khi booking còn giữ chỗ (status pending_payment;
+ * hết expiresAt nhưng chưa bị releaseExpired nhả thì slot vẫn còn → vẫn cho capture, tránh
+ * fail oan khi khách duyệt PayPal chậm). "not_held": booking đã bị nhả/đã thanh toán;
+ * "taken": payment không còn pending (request return khác đang xử lý).
  */
 export function markPaymentProcessing(paymentId: string, bookingId: string) {
   return prisma.$transaction(async (tx) => {
@@ -215,14 +217,13 @@ export function markPaymentProcessing(paymentId: string, bookingId: string) {
       SELECT "id" FROM "TourBooking"
       WHERE "id" = ${bookingId}
         AND "status" = 'pending_payment'
-        AND "expiresAt" > ${new Date()}
       FOR UPDATE`;
-    if (held.length === 0) return false;
+    if (held.length === 0) return "not_held" as const;
     const { count } = await tx.payment.updateMany({
       where: { id: paymentId, tourBookingId: bookingId, status: "pending" },
       data: { status: "processing" },
     });
-    return count === 1;
+    return count === 1 ? ("ok" as const) : ("taken" as const);
   });
 }
 
@@ -256,8 +257,9 @@ export function markPaymentFailed(
   reason: string,
   raw?: Prisma.InputJsonValue
 ) {
-  return prisma.payment.update({
-    where: { id: paymentId },
+  // Chỉ đổi khi chưa có kết quả: không ghi đè payment đã completed bởi request khác.
+  return prisma.payment.updateMany({
+    where: { id: paymentId, status: { in: ["pending", "processing"] } },
     data: { status: "failed", failureReason: reason, rawResponse: raw },
   });
 }
