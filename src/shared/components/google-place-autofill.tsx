@@ -60,8 +60,11 @@ export function GooglePlaceAutofill({
   onPickStart,
 }: {
   kind: PlaceAutofillKind;
-  /** Trả về chuỗi cảnh báo (VD: không xác định được tỉnh) để hiển thị, nếu có */
-  onPick: (data: PlaceAutofill) => string | void;
+  /**
+   * Trả về chuỗi cảnh báo (VD: không xác định được tỉnh) để hiển thị, nếu có.
+   * Có thể trả Promise (VD: chờ AI soạn mô tả) — popup chỉ đóng khi Promise xong.
+   */
+  onPick: (data: PlaceAutofill) => string | void | Promise<string | void>;
   onPhotos?: (files: File[]) => void;
   /** Số ảnh còn có thể thêm vào form */
   maxPhotos?: number;
@@ -74,6 +77,7 @@ export function GooglePlaceAutofill({
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [stage, setStage] = useState<"details" | "filling">("details");
   const [picked, setPicked] = useState<PlaceAutofill | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -99,8 +103,9 @@ export function GooglePlaceAutofill({
   const selectPlace = async (placeId: string) => {
     const reqId = ++pickReqRef.current;
     onPickStart?.();
-    setDialogOpen(false);
+    // Giữ popup mở tới khi điền xong (chi tiết + ảnh + AI)
     setFetching(true);
+    setStage("details");
     setPickError(null);
     setWarning(null);
     setPhotoStatus({ state: "idle" });
@@ -114,14 +119,32 @@ export function GooglePlaceAutofill({
       const data = toPlaceAutofill(place);
       if (!data) throw new Error("Thiếu dữ liệu địa điểm");
       setPicked(data);
-      setWarning(onPick(data) || null);
-      void importPhotos(data, reqId);
+      setStage("filling");
+      const [pickWarning] = await Promise.all([
+        Promise.resolve(onPick(data)).catch(() => undefined),
+        importPhotos(data, reqId).catch(() => undefined),
+      ]);
+      if (reqId !== pickReqRef.current) return;
+      setWarning(pickWarning || null);
+      setDialogOpen(false);
     } catch {
+      // Không đóng popup: báo lỗi ngay trong popup để người dùng chọn lại
       if (reqId === pickReqRef.current) setPickError("Không lấy được thông tin địa điểm. Thử lại sau.");
     } finally {
       if (reqId === pickReqRef.current) setFetching(false);
     }
   };
+
+  // Dòng tiến trình hiển thị trong popup khi đang điền
+  const progress: ReactNode = !fetching ? null : stage === "details" ? (
+    "Đang lấy thông tin địa điểm…"
+  ) : (
+    <>
+      Đã điền thông tin cơ bản
+      {photoStatus.state === "loading" ? " · Đang nhập ảnh…" : null}
+      {status ? <> · {status}</> : null}
+    </>
+  );
 
   const linkButton =
     "font-medium underline underline-offset-2 hover:no-underline focus:outline-hidden disabled:opacity-60";
@@ -141,7 +164,7 @@ export function GooglePlaceAutofill({
             <p className="min-w-0 flex-1">
               <span className="font-medium">Đã điền từ Google Maps: {picked.name}</span>
               {picked.rating != null ? <span> ★{picked.rating.toFixed(1)}</span> : null}
-              {fetching ? <span> · Đang lấy thông tin…</span> : null}
+              {fetching && stage === "details" ? <span> · Đang lấy thông tin…</span> : null}
               {photoStatus.state === "loading" ? <span> · Đang nhập ảnh…</span> : null}
               {photoStatus.state === "done" ? (
                 <span>
@@ -192,10 +215,13 @@ export function GooglePlaceAutofill({
       ) : null}
 
       <GooglePlacePickerDialog
+        busy={fetching}
+        error={pickError}
         kind={kind}
         onClose={() => setDialogOpen(false)}
         onConfirm={(id) => void selectPlace(id)}
         open={dialogOpen}
+        progress={progress}
       />
     </>
   );

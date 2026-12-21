@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { loadGoogleMaps } from "@/lib/google-maps-loader";
 import type { PlaceAutofillKind } from "@/shared/lib/google-place-autofill";
@@ -26,30 +26,24 @@ const PLACEHOLDERS: Record<PlaceAutofillKind, string> = {
  * Hộp thoại bản đồ Google: tìm hoặc bấm một địa điểm, xem thẻ chi tiết rồi bấm
  * "Dùng địa điểm này" để trả về placeId cho form tự điền.
  */
-export function GooglePlacePickerDialog({
-  open,
-  kind,
-  onClose,
-  onConfirm,
-}: {
-  open: boolean;
+type PickerProps = {
   kind: PlaceAutofillKind;
   onClose: () => void;
   onConfirm: (placeId: string) => void;
-}) {
+  /** Đang điền form từ địa điểm đã chọn (chi tiết, ảnh, AI) → khóa nút xác nhận */
+  busy?: boolean;
+  /** Lỗi khi lấy thông tin địa điểm đã chọn */
+  error?: string | null;
+  /** Dòng tiến trình hiển thị dưới nút khi đang điền */
+  progress?: ReactNode;
+};
+
+export function GooglePlacePickerDialog({ open, ...props }: PickerProps & { open: boolean }) {
   if (!open) return null;
-  return <PickerBody kind={kind} onClose={onClose} onConfirm={onConfirm} />;
+  return <PickerBody {...props} />;
 }
 
-function PickerBody({
-  kind,
-  onClose,
-  onConfirm,
-}: {
-  kind: PlaceAutofillKind;
-  onClose: () => void;
-  onConfirm: (placeId: string) => void;
-}) {
+function PickerBody({ kind, onClose, onConfirm, busy = false, error: pickError, progress }: PickerProps) {
   const mapEl = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLElement>(null);
   const detailsRef = useRef<HTMLElement>(null);
@@ -61,8 +55,10 @@ function PickerBody({
   const [placeId, setPlaceId] = useState<string | null>(null);
 
   const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
   useEffect(() => {
     onCloseRef.current = onClose;
+    busyRef.current = busy;
   });
 
   // Esc đóng hộp thoại, trừ khi đang đóng danh sách gợi ý của ô tìm kiếm
@@ -118,6 +114,7 @@ function PickerBody({
       const id = (e as google.maps.IconMouseEvent).placeId;
       if (!id) return;
       e.stop();
+      if (busyRef.current) return;
       setPlaceId(id);
     });
     return () => listener.remove();
@@ -130,7 +127,7 @@ function PickerBody({
     el.includedPrimaryTypes = PRIMARY_TYPES[kind] ?? null;
     const onSelectPlace = (event: Event) => {
       const id = (event as google.maps.places.PlaceSelectEvent).place?.id;
-      if (id) setPlaceId(id);
+      if (id && !busyRef.current) setPlaceId(id);
     };
     const onFocus = () => {
       el.locationBias = map.getBounds() ?? null;
@@ -218,7 +215,8 @@ function PickerBody({
                 <div className="pointer-events-auto relative flex min-h-0 flex-col overflow-hidden rounded-lg bg-white shadow-lg">
                   <button
                     aria-label="Đóng thông tin địa điểm"
-                    className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow hover:text-primary"
+                    className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-white/90 text-gray-700 shadow hover:text-primary disabled:opacity-50"
+                    disabled={busy}
                     onClick={() => setPlaceId(null)}
                     type="button"
                   >
@@ -232,12 +230,26 @@ function PickerBody({
                   </div>
                   <div className="shrink-0 border-t border-gray-200 p-3">
                     <button
-                      className="inline-flex w-full items-center justify-center gap-x-2 rounded-lg border border-primary-line bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus:outline-hidden"
+                      className="inline-flex w-full items-center justify-center gap-x-2 rounded-lg border border-primary-line bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus:outline-hidden disabled:pointer-events-none disabled:opacity-70"
+                      disabled={busy}
                       onClick={() => onConfirm(placeId)}
                       type="button"
                     >
-                      Dùng địa điểm này
+                      {busy ? (
+                        <>
+                          <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                          Đang điền thông tin…
+                        </>
+                      ) : (
+                        "Dùng địa điểm này"
+                      )}
                     </button>
+                    {busy && progress ? (
+                      <p className="mt-2 text-xs text-gray-600" role="status">
+                        {progress}
+                      </p>
+                    ) : null}
+                    {!busy && pickError ? <p className="mt-2 text-xs text-red-600">{pickError}</p> : null}
                   </div>
                 </div>
               )}

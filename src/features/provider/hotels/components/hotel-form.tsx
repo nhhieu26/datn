@@ -350,7 +350,7 @@ export function HotelForm({
   });
 
   // Tự điền từ Google Maps; mô tả chỉ ghi khi đang trống hoặc vẫn là bản autofill trước đó
-  const applyGooglePlace = (place: PlaceAutofill) => {
+  const applyGooglePlace = async (place: PlaceAutofill) => {
     const provinceId = matchProvinceId(
       place.provinceName,
       place.address,
@@ -373,7 +373,8 @@ export function HotelForm({
       provinceId: provinceId ?? prev.provinceId,
       description: replaceDescription ? googleDescription : prev.description,
     }));
-    requestPlaceContent(place);
+    // Chờ AI xong để popup Google Maps chỉ đóng khi form đã điền đủ
+    await requestPlaceContent(place);
     if (!provinceId)
       return "Không xác định được tỉnh/thành, vui lòng chọn lại bên dưới.";
   };

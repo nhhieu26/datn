@@ -19,7 +19,8 @@ export function usePlaceContent(
   kind: PlaceContentKind,
   apply: (suggestion: PlaceContentSuggestion, lastAuto: LastAutofill) => AppliedSummary
 ): {
-  request: (place: PlaceAutofill) => void;
+  /** Resolve khi AI xong (thành công hoặc lỗi); không bao giờ reject */
+  request: (place: PlaceAutofill) => Promise<void>;
   /** Hủy kết quả AI đang chờ (gọi ngay khi bắt đầu chọn địa điểm mới) */
   cancel: () => void;
   /** Những gì autofill đã ghi vào form lần gần nhất (form cập nhật phần mô tả của Google) */
@@ -39,10 +40,10 @@ export function usePlaceContent(
     setState({ phase: "idle" });
   };
 
-  const request = (place: PlaceAutofill) => {
+  const request = (place: PlaceAutofill): Promise<void> => {
     const id = guardRef.current.next();
     setState({ phase: "loading" });
-    suggestPlaceContent({
+    return suggestPlaceContent({
       kind,
       name: place.name,
       address: place.address,
