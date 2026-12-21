@@ -7,13 +7,16 @@ import {
   signPendingLink,
 } from "@/lib/paypal-pending";
 import { NextResponse, type NextRequest } from "next/server";
+import { signInUrl } from "@/shared/lib/auth-redirect";
 
 const STATE_COOKIE = "paypal_link_state";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user || session.user.role !== "provider") {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
+    return NextResponse.redirect(
+      new URL(signInUrl(`${request.nextUrl.pathname}${request.nextUrl.search}`), request.url),
+    );
   }
   const userId = session.user.id;
 

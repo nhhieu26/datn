@@ -5,6 +5,7 @@ import { tourBookingRepo } from "@/entities/tour-booking";
 import { auth } from "@/lib/auth";
 import { captureOrder } from "@/lib/paypal";
 import { NextResponse, type NextRequest } from "next/server";
+import { signInUrl } from "@/shared/lib/auth-redirect";
 
 /** Tìm payment theo order id cùng booking (tour hoặc khách sạn) và repo xử lý tương ứng. */
 async function findPayment(orderId: string) {
@@ -33,7 +34,9 @@ async function findPayment(orderId: string) {
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user) {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
+    return NextResponse.redirect(
+      new URL(signInUrl(`${request.nextUrl.pathname}${request.nextUrl.search}`), request.url),
+    );
   }
 
   const orderId = request.nextUrl.searchParams.get("token");

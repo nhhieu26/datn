@@ -3,13 +3,16 @@ import { auth } from "@/lib/auth";
 import { buildAuthorizeUrl } from "@/lib/paypal";
 import { randomBytes } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { signInUrl } from "@/shared/lib/auth-redirect";
 
 const STATE_COOKIE = "paypal_link_state";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user || session.user.role !== "provider") {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
+    return NextResponse.redirect(
+      new URL(signInUrl(`${request.nextUrl.pathname}${request.nextUrl.search}`), request.url),
+    );
   }
 
   // Có profileId → đổi PayPal cho hồ sơ đang sửa; không có → liên kết trước khi tạo hồ sơ

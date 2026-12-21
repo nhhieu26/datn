@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/utils";
 import { SERVICE_PATH } from "../paths";
 import { ReviewForm } from "./review-form";
 import { ReviewList } from "./review-list";
+import { signInUrl } from "@/shared/lib/auth-redirect";
 
 export const REVIEWS_PAGE_SIZE = 5;
 
@@ -88,7 +89,7 @@ export async function ServiceReviews({
         <p className="mt-10 rounded-lg bg-new-chip px-5 py-6 text-sm text-new-paragraph sm:px-10">
           <Link
             className="font-semibold text-new-teal-cta hover:underline"
-            href="/sign-in"
+            href={signInUrl(`/${kind}s/${slug}#reviews`)}
           >
             Đăng nhập
           </Link>{" "}

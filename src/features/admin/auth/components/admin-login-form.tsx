@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
+import { safeCallbackUrl } from "@/shared/lib/auth-redirect";
 
 const FIELD_CLASS =
   "w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-11 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100 focus:outline-none";
 
-export function AdminLoginForm() {
+export function AdminLoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +34,9 @@ export function AdminLoginForm() {
       return;
     }
 
-    router.push("/admin");
+    // Quay lại trang quản trị vừa mở trước khi bị chuyển sang đăng nhập
+    const target = safeCallbackUrl(callbackUrl, "/admin");
+    router.push(target && !target.startsWith("/admin/sign-in") ? target : "/admin");
   }
 
   return (

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { PasswordEyeIcon } from "@/features/customer/components/password-eye-icon";
 import { clearStoredActiveService } from "@/features/provider/active-service";
+import { isUnderPath, safeCallbackUrl } from "@/shared/lib/auth-redirect";
 
 type AccountType = "customer" | "provider";
 
@@ -28,9 +29,13 @@ const DEV_CREDENTIALS =
       }
     : null;
 
-export function LoginForm() {
+export function LoginForm({ callbackUrl: rawCallbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
-  const [accountType, setAccountType] = useState<AccountType>("customer");
+  // Trang cần quay lại sau khi đăng nhập (chỉ nhận đường dẫn nội bộ để tránh open redirect)
+  const callbackUrl = safeCallbackUrl(rawCallbackUrl);
+  const [accountType, setAccountType] = useState<AccountType>(
+    callbackUrl && isUnderPath(callbackUrl, "/provider") ? "provider" : "customer",
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -58,18 +63,18 @@ export function LoginForm() {
       return;
     }
 
-    // Chỉ nhận đường dẫn nội bộ để tránh open redirect
-    const callbackUrl = new URLSearchParams(window.location.search).get(
-      "callbackUrl",
-    );
-    const safeCallback =
-      callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
+    if (accountType === "provider") {
+      clearStoredActiveService();
+      router.push(safeCallbackUrl(callbackUrl, "/provider") ?? "/provider");
+      return;
+    }
+    const customerTarget =
+      callbackUrl &&
+      !isUnderPath(callbackUrl, "/provider") &&
+      !isUnderPath(callbackUrl, "/admin")
         ? callbackUrl
-        : null;
-    if (accountType === "provider") clearStoredActiveService();
-    router.push(
-      accountType === "provider" ? "/provider" : (safeCallback ?? "/"),
-    );
+        : "/";
+    router.push(customerTarget);
   }
 
   return (
