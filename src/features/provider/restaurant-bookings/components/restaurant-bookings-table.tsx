@@ -240,7 +240,7 @@ export function RestaurantBookingsTable({
             className={`${inputClass} w-full ps-10 pe-4`}
             id="hs-restaurant-bookings-search"
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="Tìm theo tên khách, nhà hàng, email, SĐT..."
+            placeholder="Tìm theo mã đơn, tên khách, nhà hàng, email, SĐT..."
             type="text"
             value={keyword}
           />

@@ -255,6 +255,7 @@ function providerWhere(
     }),
     ...(q && {
       OR: [
+        { code: { contains: q, mode: "insensitive" } },
         { hotelName: { contains: q, mode: "insensitive" } },
         { roomName: { contains: q, mode: "insensitive" } },
         { contactName: { contains: q, mode: "insensitive" } },

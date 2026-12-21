@@ -313,7 +313,7 @@ export function TourBookingsTable({
             className={`${inputClass} w-full ps-10 pe-4`}
             id="hs-tour-bookings-search"
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="Tìm theo tên khách, tên tour, email, SĐT..."
+            placeholder="Tìm theo mã đơn, tên khách, tên tour, email, SĐT..."
             type="text"
             value={keyword}
           />

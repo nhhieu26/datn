@@ -205,6 +205,7 @@ function providerWhere(
     }),
     ...(q && {
       OR: [
+        { code: { contains: q, mode: "insensitive" } },
         { restaurantName: { contains: q, mode: "insensitive" } },
         { contactName: { contains: q, mode: "insensitive" } },
         { contactEmail: { contains: q, mode: "insensitive" } },

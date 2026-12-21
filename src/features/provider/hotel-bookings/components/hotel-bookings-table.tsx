@@ -240,7 +240,7 @@ export function HotelBookingsTable({
             className={`${inputClass} w-full ps-10 pe-4`}
             id="hs-hotel-bookings-search"
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder="Tìm theo tên khách, khách sạn, phòng, email, SĐT..."
+            placeholder="Tìm theo mã đơn, tên khách, khách sạn, phòng, email, SĐT..."
             type="text"
             value={keyword}
           />
