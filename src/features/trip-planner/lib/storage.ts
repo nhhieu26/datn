@@ -47,19 +47,42 @@ export function subscribeTrips(onChange: () => void) {
   };
 }
 
-function writeAll(trips: Record<string, Trip>) {
+function tryWrite(trips: Record<string, Trip>): boolean {
   try {
     localStorage.setItem(TRIPS_KEY, JSON.stringify(trips));
-    window.dispatchEvent(new Event(CHANGE_EVENT));
+    return true;
   } catch {
-    // Hết dung lượng hoặc bị chặn: bỏ qua, lộ trình vẫn còn trong phiên hiện tại
+    return false;
   }
 }
 
-export function saveTrip(trip: Trip) {
+/**
+ * Ghi toàn bộ lộ trình. Hết dung lượng (mỗi lượt AI ~100–200KB tin nhắn) → xóa dần lộ trình
+ * cũ nhất (trừ `keepId`), cuối cùng bỏ lịch sử chat của `keepId` nhưng giữ lộ trình.
+ */
+function writeAll(trips: Record<string, Trip>, keepId?: string): boolean {
+  let ok = tryWrite(trips);
+  if (!ok) {
+    const oldest = Object.values(trips)
+      .filter((t) => t.id !== keepId)
+      .sort((a, b) => a.updatedAt - b.updatedAt);
+    for (const t of oldest) {
+      delete trips[t.id];
+      if ((ok = tryWrite(trips))) break;
+    }
+    if (!ok && keepId && trips[keepId]) {
+      trips[keepId] = { ...trips[keepId], messages: [] };
+      ok = tryWrite(trips);
+    }
+  }
+  if (ok) window.dispatchEvent(new Event(CHANGE_EVENT));
+  return ok;
+}
+
+export function saveTrip(trip: Trip): boolean {
   const trips = parseTrips(readTripsRaw());
   trips[trip.id] = { ...trip, updatedAt: Date.now() };
-  writeAll(trips);
+  return writeAll(trips, trip.id);
 }
 
 /** Cập nhật lộ trình đã có; bỏ qua nếu id đã bị xóa (vd tab khác xóa). */

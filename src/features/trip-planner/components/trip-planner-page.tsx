@@ -55,8 +55,10 @@ const hasContent = (m: TripChatMessage) =>
   m.parts.some((p) => {
     if (p.type === "step-start" || p.type === "reasoning") return false;
     if (p.type === "text") return Boolean(p.text);
+    if (p.type === "tool-askUser") return p.state === "output-available";
     if (p.type === "tool-searchWeb")
       return p.state !== "output-error" && !(p.state === "output-available" && p.output.status === "error");
+    if ("state" in p && p.state === "output-error") return false;
     return true;
   });
 
@@ -208,11 +210,13 @@ function TripWorkspace({ initialTrip }: { initialTrip: Trip }) {
   }, [itinerary]);
 
   // Lộ trình lưu ngay khi đổi (kể cả lúc AI đang trả lời, để sửa tay không mất khi đóng tab); tin nhắn chờ AI trả lời xong
+  // Không phụ thuộc `messages` khi đang stream: tránh ghi lại toàn bộ localStorage ở mỗi chunk
   const savedMessages = useRef(trip.messages);
+  const settledMessages = isBusy ? null : messages;
   useEffect(() => {
-    if (!isBusy) savedMessages.current = messages;
+    if (settledMessages) savedMessages.current = settledMessages;
     updateTrip({ ...trip, title: itinerary?.title ?? trip.title, itinerary, warnings, appliedCallId, messages: savedMessages.current });
-  }, [isBusy, trip, itinerary, warnings, appliedCallId, messages]);
+  }, [trip, itinerary, warnings, appliedCallId, settledMessages]);
 
   // Câu hỏi chuyển từ /chat → tự gửi một lần.
   // Hoãn sang tick sau: StrictMode giả lập unmount sẽ gọi chat.stop() và hủy mất lượt gửi đầu tiên
