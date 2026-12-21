@@ -204,8 +204,11 @@ export async function updateProviderProfileAction(
         normalize(parsed.data.website) !== normalize(existing.website),
       ].filter(Boolean).length + (photoChanged ? 1 : 0);
 
+    // Hồ sơ bị từ chối: lưu là gửi lại để duyệt (dù chỉ sửa 1 trường).
     const approvalStatus =
-      changedCount > 1 ? "pending" : existing.approvalStatus;
+      existing.approvalStatus === "rejected" || changedCount > 1
+        ? "pending"
+        : existing.approvalStatus;
     const rejectionReason =
       approvalStatus === "pending" ? null : existing.rejectionReason;
 
