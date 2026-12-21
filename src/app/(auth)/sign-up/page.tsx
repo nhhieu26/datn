@@ -7,6 +7,11 @@ export const metadata: Metadata = {
     "Đăng ký tài khoản Roamly để trải nghiệm tour, đặt phòng và dịch vụ du lịch tiện lợi.",
 };
 
-export default function SignUpPage() {
-  return <RegisterForm />;
+export default async function SignUpPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string | string[] }>;
+}) {
+  const { callbackUrl } = await searchParams;
+  return <RegisterForm callbackUrl={typeof callbackUrl === "string" ? callbackUrl : undefined} />;
 }

@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { PasswordEyeIcon } from "@/features/customer/components/password-eye-icon";
 import { clearStoredActiveService } from "@/features/provider/active-service";
-import { isUnderPath, safeCallbackUrl } from "@/shared/lib/auth-redirect";
+import { isUnderPath, resolvePostAuthUrl, safeCallbackUrl, signInUrl } from "@/shared/lib/auth-redirect";
 
 type AccountType = "customer" | "provider";
 
@@ -30,7 +29,6 @@ const DEV_CREDENTIALS =
     : null;
 
 export function LoginForm({ callbackUrl: rawCallbackUrl }: { callbackUrl?: string }) {
-  const router = useRouter();
   // Trang cần quay lại sau khi đăng nhập (chỉ nhận đường dẫn nội bộ để tránh open redirect)
   const callbackUrl = safeCallbackUrl(rawCallbackUrl);
   const [accountType, setAccountType] = useState<AccountType>(
@@ -49,32 +47,31 @@ export function LoginForm({ callbackUrl: rawCallbackUrl }: { callbackUrl?: strin
     const email = String(formData.get("email") ?? "");
     const password = String(formData.get("password") ?? "");
 
-    const result = await signIn("credentials", {
-      email,
-      password,
-      role: accountType,
-      redirect: false,
-    });
+    let result: Awaited<ReturnType<typeof signIn>>;
+    try {
+      result = await signIn("credentials", {
+        email,
+        password,
+        role: accountType,
+        redirect: false,
+      });
+    } catch {
+      setIsSubmitting(false);
+      setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
+      return;
+    }
 
-    setIsSubmitting(false);
-
-    if (result?.error) {
+    if (!result || result.error || !result.ok) {
+      setIsSubmitting(false);
       setError("Email, mật khẩu hoặc vai trò không đúng.");
       return;
     }
 
     if (accountType === "provider") {
       clearStoredActiveService();
-      router.push(safeCallbackUrl(callbackUrl, "/provider") ?? "/provider");
-      return;
     }
-    const customerTarget =
-      callbackUrl &&
-      !isUnderPath(callbackUrl, "/provider") &&
-      !isUnderPath(callbackUrl, "/admin")
-        ? callbackUrl
-        : "/";
-    router.push(customerTarget);
+    // Hard navigation xóa routeCacheMap/segmentCacheMap của Next.js 16 để không dính redirect cache cũ
+    window.location.replace(resolvePostAuthUrl(accountType, callbackUrl));
   }
 
   return (
@@ -189,7 +186,7 @@ export function LoginForm({ callbackUrl: rawCallbackUrl }: { callbackUrl?: strin
           Chưa có tài khoản?{" "}
           <Link
             className="font-semibold text-new-teal hover:underline"
-            href="/sign-up"
+            href={callbackUrl ? signInUrl(callbackUrl, "/sign-up") : "/sign-up"}
           >
             Đăng ký
           </Link>

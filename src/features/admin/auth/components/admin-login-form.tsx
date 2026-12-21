@@ -1,15 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
-import { safeCallbackUrl } from "@/shared/lib/auth-redirect";
+import { resolvePostAuthUrl } from "@/shared/lib/auth-redirect";
 
 const FIELD_CLASS =
   "w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-11 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-100 focus:outline-none";
 
 export function AdminLoginForm({ callbackUrl }: { callbackUrl?: string }) {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -20,23 +18,28 @@ export function AdminLoginForm({ callbackUrl }: { callbackUrl?: string }) {
     setIsSubmitting(true);
 
     const formData = new FormData(event.currentTarget);
-    const result = await signIn("credentials", {
-      email: String(formData.get("email") ?? ""),
-      password: String(formData.get("password") ?? ""),
-      role: "admin",
-      redirect: false,
-    });
+    let result: Awaited<ReturnType<typeof signIn>>;
+    try {
+      result = await signIn("credentials", {
+        email: String(formData.get("email") ?? ""),
+        password: String(formData.get("password") ?? ""),
+        role: "admin",
+        redirect: false,
+      });
+    } catch {
+      setIsSubmitting(false);
+      setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
+      return;
+    }
 
-    setIsSubmitting(false);
-
-    if (result?.error) {
+    if (!result || result.error || !result.ok) {
+      setIsSubmitting(false);
       setError("Email hoặc mật khẩu không đúng.");
       return;
     }
 
-    // Quay lại trang quản trị vừa mở trước khi bị chuyển sang đăng nhập
-    const target = safeCallbackUrl(callbackUrl, "/admin");
-    router.push(target && !target.startsWith("/admin/sign-in") ? target : "/admin");
+    // Hard navigation xóa routeCacheMap/segmentCacheMap của Next.js 16 sau khi đổi cookie phiên
+    window.location.replace(resolvePostAuthUrl("admin", callbackUrl));
   }
 
   return (

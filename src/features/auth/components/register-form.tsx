@@ -9,6 +9,8 @@ import {
   type RegisterActionState,
 } from "@/features/auth/actions";
 import { PasswordEyeIcon } from "@/features/customer/components/password-eye-icon";
+import { clearStoredActiveService } from "@/features/provider/active-service";
+import { isUnderPath, resolvePostAuthUrl, safeCallbackUrl, signInUrl } from "@/shared/lib/auth-redirect";
 
 const INITIAL_STATE: RegisterActionState = { status: "idle" };
 
@@ -22,9 +24,12 @@ const ACCOUNT_TABS: { id: AccountType; label: string }[] = [
 const INPUT_CLASS =
   "block w-full px-4 py-3 rounded-lg border border-gray-300 text-gray-900 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-new-teal focus:border-new-teal transition-all";
 
-export function RegisterForm() {
+export function RegisterForm({ callbackUrl: rawCallbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
-  const [accountType, setAccountType] = useState<AccountType>("customer");
+  const callbackUrl = safeCallbackUrl(rawCallbackUrl);
+  const [accountType, setAccountType] = useState<AccountType>(
+    callbackUrl && isUnderPath(callbackUrl, "/provider") ? "provider" : "customer",
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -61,14 +66,23 @@ export function RegisterForm() {
       redirect: false,
     })
       .then((result) => {
-        if (result?.error) {
+        if (!result || result.error || !result.ok) {
+          setIsSigningIn(false);
           setSignInError("Đăng ký thành công, vui lòng đăng nhập lại.");
-          router.push("/sign-in");
+          router.push(callbackUrl ? signInUrl(callbackUrl) : "/sign-in");
           return;
         }
-        router.push(accountType === "provider" ? "/provider" : "/dashboard");
+        if (accountType === "provider") {
+          clearStoredActiveService();
+        }
+        const fallback = accountType === "provider" ? "/provider" : "/dashboard";
+        window.location.replace(resolvePostAuthUrl(accountType, callbackUrl, fallback));
       })
-      .finally(() => setIsSigningIn(false));
+      .catch(() => {
+        setIsSigningIn(false);
+        setSignInError("Đăng ký thành công, vui lòng đăng nhập lại.");
+        router.push(callbackUrl ? signInUrl(callbackUrl) : "/sign-in");
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
@@ -300,7 +314,7 @@ export function RegisterForm() {
           Đã có tài khoản?{" "}
           <Link
             className="font-semibold text-new-teal hover:underline"
-            href="/sign-in"
+            href={callbackUrl ? signInUrl(callbackUrl) : "/sign-in"}
           >
             Đăng nhập
           </Link>
