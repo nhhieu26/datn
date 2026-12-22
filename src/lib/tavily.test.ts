@@ -1,5 +1,18 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { searchTavily } from "./tavily";
+import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
+
+// unstable_cache cần môi trường Next → thay bằng Map; giống bản thật: không lưu khi hàm throw
+const store = new Map<string, unknown>();
+mock.module("next/cache", () => ({
+  unstable_cache:
+    <A extends unknown[], T>(fn: (...args: A) => Promise<T>, keyParts: string[]) =>
+    async (...args: A): Promise<T> => {
+      const key = JSON.stringify([keyParts, args]);
+      if (!store.has(key)) store.set(key, await fn(...args));
+      return store.get(key) as T;
+    },
+}));
+
+const { searchTavily } = await import("./tavily");
 
 const realFetch = globalThis.fetch;
 const realKey = process.env.TAVILY_API_KEY;
@@ -19,11 +32,13 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   calls = [];
+  store.clear();
   process.env.TAVILY_API_KEY = "test-key";
 });
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  setSystemTime();
   if (realKey === undefined) delete process.env.TAVILY_API_KEY;
   else process.env.TAVILY_API_KEY = realKey;
 });
@@ -87,5 +102,56 @@ describe("searchTavily", () => {
     const r = await searchTavily("q");
     expect(r.status).toBe("error");
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("cache", () => {
+  const found = () => json({ results: [{ title: "A", url: "https://x", content: "c" }] });
+
+  test("cùng truy vấn, khác hoa/thường và khoảng trắng → gọi 1 lần", async () => {
+    mockFetch(found);
+    const first = await searchTavily("Quán ăn  Ninh Bình");
+    const second = await searchTavily(" quán ăn ninh bình ");
+    expect(calls).toHaveLength(1);
+    expect(second).toEqual(first);
+  });
+
+  test("khác truy vấn hoặc recentOnly → gọi riêng", async () => {
+    mockFetch(found);
+    await searchTavily("q");
+    await searchTavily("q", { recentOnly: true });
+    await searchTavily("q2");
+    expect(calls).toHaveLength(3);
+  });
+
+  test("không lưu kết quả lỗi", async () => {
+    mockFetch(() => json({}, 500));
+    expect((await searchTavily("q")).status).toBe("error");
+    mockFetch(found);
+    expect((await searchTavily("q")).status).toBe("ok");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("không lưu kết quả rỗng", async () => {
+    mockFetch(() => json({ results: [] }));
+    expect(await searchTavily("q")).toEqual({ status: "ok", results: [] });
+    await searchTavily("q");
+    expect(calls).toHaveLength(2);
+  });
+
+  test.each([
+    [true, 6],
+    [false, 24],
+  ])("recentOnly=%p hết hạn sau %p giờ", async (recentOnly, hours) => {
+    mockFetch(found);
+    const start = Date.parse("2026-12-22T00:00:00Z");
+    setSystemTime(new Date(start));
+    await searchTavily("q", { recentOnly });
+    setSystemTime(new Date(start + hours * 3_600_000 - 1));
+    await searchTavily("q", { recentOnly });
+    expect(calls).toHaveLength(1);
+    setSystemTime(new Date(start + hours * 3_600_000));
+    await searchTavily("q", { recentOnly });
+    expect(calls).toHaveLength(2);
   });
 });
