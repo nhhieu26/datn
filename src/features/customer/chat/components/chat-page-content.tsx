@@ -32,7 +32,7 @@ import { createTrip, setPendingPrompt } from "@/features/trip-planner/lib/storag
 import { motion } from "motion/react";
 
 const SUGGESTIONS = [
-  "Lịch trình 2 ngày 1 đêm khám phá Ninh Bình trọn gói",
+  "Lên lịch trình 2 ngày 1 đêm khám phá Ninh Bình",
   "Ở Ninh Bình có nhà hàng nào ăn dê núi cơm cháy ngon?",
   "Tìm tour đi thuyền ngắm vịnh Lan Hạ - Cát Bà",
   "Gợi ý khách sạn/resort nghỉ dưỡng gần biển ở Cát Bà",
@@ -171,7 +171,7 @@ export function ChatPageContent() {
                 <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
                   <p className="text-base font-medium text-new-title">Xin chào! Bạn muốn đi đâu hay trải nghiệm gì?</p>
                   <p className="max-w-xs text-sm">
-                    Mô tả sở thích, món ăn muốn thử hoặc nhờ Roamly AI lên lịch trình trọn gói.
+                    Mô tả sở thích, món ăn muốn thử hoặc nhờ Roamly AI lên lịch trình.
                   </p>
                   <Suggestions className="mt-2 grid w-full max-w-xs gap-2 lg:hidden" onPick={send} />
                 </div>
